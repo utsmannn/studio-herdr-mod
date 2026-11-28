@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { agents, run, openOverlay, setAgentOrder, knownAgents, checking, theme, shared, setShared } from "herdr";
+import { agents, spaces, run, openOverlay, setAgentOrder, knownAgents, checking, theme, shared, setShared } from "herdr";
 
 // "Agents" tool window, after IntelliJ IDEA's AI Assistant panel:
 // a status summary, one card per running agent, and an ask box at the bottom
@@ -65,7 +65,17 @@ export default class StudioAgents extends View {
 
   render() {
     D = palette();
-    const list = [...agents()].sort((a, b) => Number(b.pinned) - Number(a.pinned) || RANK[a.status] - RANK[b.status] || b.seq - a.seq);
+    const sorted = [...agents()].sort((a, b) => Number(b.pinned) - Number(a.pinned) || RANK[a.status] - RANK[b.status] || b.seq - a.seq);
+    // Grouped by machine: this Mac first, then the others by name.
+    const machineOf = (a) => (a.address.includes("/") ? a.address.split("/")[0] : spaces().find((s) => s.id === a.space)?.machine ?? null);
+    const groups = new Map();
+    for (const a of sorted) {
+      const m = machineOf(a) ?? "";
+      if (!groups.has(m)) groups.set(m, []);
+      groups.get(m).push(a);
+    }
+    const machines = [...groups.keys()].sort((x, y) => (x === "" ? -1 : y === "" ? 1 : x.localeCompare(y)));
+    const list = machines.flatMap((m) => groups.get(m));
     setAgentOrder(list.map((a) => a.address));
     const STATUS = status();
     const now = Date.now();
@@ -144,7 +154,14 @@ export default class StudioAgents extends View {
       // Agents
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("agents-list").absolute().inset_0().overflow_y_scroll().py(4)
-          .children(list.map(row))
+          .children(machines.flatMap((m, gi) => [
+            h_flex().id(`machine-${m || "local"}`).h(24).flex_none().px(12).gap(6).items_center()
+              .when(gi > 0, (el) => el.mt(4).border_t(1).border_color(D.line))
+              .child(svg(icon(m ? "server" : "monitor")).size(11).text_color(D.muted))
+              .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(D.muted).child((m || "This Mac").toUpperCase()))
+              .child(div().flex_none().text_size(10.5).text_color(D.muted).child(String(groups.get(m).length))),
+            ...groups.get(m).map(row),
+          ]))
           .when(!list.length, (el) => el.child(v_flex().px(20).pt(40).gap(10).items_center()
             .child(div().size(44).flex().items_center().justify_center().rounded(12).bg(alpha(D.accent, "22"))
               .child(svg(icon("sparkles")).size(22).text_color(D.accent)))
