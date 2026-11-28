@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "palette": [
+    {
+      "title": "Toggle auto follow (agent edits)",
+      "command": "studio-project.follow",
+      "words": "follow agent edit target navigator"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Copy this machine's Studio layout, theme and mods back into the repo, then review and commit.
+set -euo pipefail
+cd "$(dirname "$0")"
+H="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+cp "$H/layouts/Studio.json" "$H/layouts/studio.svg" layouts/
+cp "$H/themes/dracula.json" themes/
+for m in "$H"/mods/studio-*; do
+  rsync -a --delete --exclude gpui-kit.d.ts --exclude jsconfig.json "$m/" "mods/$(basename "$m")/"
+done
+git status --short
