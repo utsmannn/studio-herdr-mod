@@ -1,6 +1,6 @@
 # Studio — layout Herdr app
 
-Layout untuk [Herdr app](https://herdr.dev) bergaya IDE JetBrains (New UI): toolbar di atas, strip tool window kiri–kanan, drawer Project/Spaces di kiri, Agents/Code Editor di kanan, Git di bawah, dan status bar. Semua warna ngikut tema yang dipilih; tema bawaannya Dracula.
+Layout untuk [Herdr app](https://herdr.dev) bergaya IDE JetBrains (New UI): toolbar di atas, strip tool window kiri–kanan, drawer Project/Spaces di kiri, Agents/Code Editor/Tail di kanan, Git di bawah, dan status bar. Semua warna ngikut tema yang dipilih; tema bawaannya Dracula.
 
 Dites di Herdr app 0.1.18 (macOS).
 
@@ -15,6 +15,7 @@ Dites di Herdr app 0.1.18 (macOS).
 | Spaces | `studio-spaces` | Space per mesin, bisa dibuka ke tab-tabnya |
 | Agents | `studio-agents` | Daftar agent compact (status, file yang diedit), kolom tanya dengan ikon agent buat mulai agent baru |
 | Code Editor | `studio-editor` | Editor dengan Save/⌘S; editan agent tampil di "agent view" (baris yang berubah di tengah + highlight, terkunci selama agent masih ngedit) |
+| Tail | `studio-tail` | Log live dari agent yang kerja di background (`studio-tail add/run`): warna ANSI, tanda ERROR/WARN, filter, wrap, follow ujung, Stop. Ikut agent/workspace yang fokus; agent tanpa log → drawer balik ke Agents/Code Editor |
 | Git | `studio-git` | Changes: diff Unified/Split (scroll horizontal sinkron per sisi), list/tree file, commit. Log: graph commit semua branch, label branch/remote/tag, Pull/Push/Fetch, detail commit |
 | Status bar | `studio-status` | Branch, jumlah file berubah, agent aktif, file yang lagi diedit agent, mesin; juga menjalankan pelacak edit agent |
 
@@ -42,6 +43,20 @@ Script status line menulis ringkasan per terminal ke `~/.cache/agent-quota/<HC_T
 
 Butuh `jq`.
 
+## Tail: log live dari agent
+
+Agent (atau lu sendiri) nampilin log di panel Tail pakai perintah `studio-tail` (dipasang `install.sh` ke `~/.local/bin`):
+
+```sh
+studio-tail run --name build -- npm run build   # jalan di background, output + exit code tampil live
+studio-tail add /path/to/server.log             # tampilkan file log yang udah ada / lagi ditulis
+studio-tail show [id|file]                      # buka panel Tail
+studio-tail rm <id|file>                        # berhenti nampilin (file tetap ada)
+studio-tail ls
+```
+
+`--quiet` = daftar aja tanpa buka panel. Tiap log dicatat atas nama terminalnya (`$HC_TERMINAL_ID`), jadi panel ikut agent yang lagi fokus. Registry ada di `~/.cache/studio-tail/`, log dari `run` di `~/.cache/studio-tail/logs/` (dibersihkan setelah 7 hari).
+
 ## Update dari mesin ini
 
 ```sh
@@ -53,11 +68,13 @@ git add -A && git commit -m "..." && git push
 
 - `studio-project.follow` — nyala/matikan auto follow
 - `studio-editor.save`, `.open-latest`, `.toggle-wrap`, `.close`
+- `studio-tail.follow`, `.wrap`, `.clear`, `.next`, `.prev`
 - `studio-git.changes`, `.log`, `.split`, `.unified`, `.list`, `.tree`, `.scroll-left`, `.scroll-right`
 
 ## Catatan
 
 - Nama layout di Herdr gak boleh pakai spasi; huruf besar, `_`, `-` boleh.
 - macOS (APFS) gak membedakan huruf besar-kecil di nama file: `Studio.json` dan `studio.json` itu file yang sama.
+- Bikin `mod.json` dulu sebelum file lain kalau nambah mod baru: Herdr langsung nempelin folder mod baru tanpa `mod.json` ke layout yang tampil (`install.sh` udah nyalin `mod.json` duluan).
 - Pelacak edit agent cuma bekerja buat agent di mesin ini yang dijalankan di folder project (bukan `~`).
 - Ikon file/folder: [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) 5.40.0, lisensi MIT (`mods/studio-project/icons/LICENSE-material-icon-theme.txt`).

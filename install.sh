@@ -12,10 +12,22 @@ mkdir -p "$H/layouts" "$H/themes" "$H/mods"
 cp layouts/Studio.json layouts/studio.svg "$H/layouts/"
 cp themes/dracula.json "$H/themes/"
 for m in mods/studio-*; do
+  d="$H/mods/$(basename "$m")"
+  # mod.json first: a folder Herdr sees without one gets docked into the shown layout.
+  mkdir -p "$d" && cp "$m/mod.json" "$d/mod.json"
   # Herdr writes gpui-kit.d.ts and jsconfig.json into mod folders itself.
-  rsync -a --delete --exclude gpui-kit.d.ts --exclude jsconfig.json "$m/" "$H/mods/$(basename "$m")/"
+  rsync -a --delete --exclude gpui-kit.d.ts --exclude jsconfig.json "$m/" "$d/"
 done
 echo "✓ layout Studio, theme dracula, $(ls -d mods/studio-* | wc -l | tr -d ' ') mods"
+
+# studio-tail: the command agents use to show a log in the Tail panel
+mkdir -p "$HOME/.local/bin"
+chmod +x "$H/mods/studio-tail/bin/studio-tail"
+ln -sf "$H/mods/studio-tail/bin/studio-tail" "$HOME/.local/bin/studio-tail"
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) echo "✓ studio-tail in ~/.local/bin" ;;
+  *) echo "✓ studio-tail in ~/.local/bin (add ~/.local/bin to PATH)" ;;
+esac
 
 # ⌘S in the Code Editor
 python3 - "$H/keys.json" "$STAMP" <<'PY'

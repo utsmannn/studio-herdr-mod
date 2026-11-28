@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "palette": [
+    { "title": "Tail: follow the end on/off", "command": "studio-tail.follow", "words": "log tail follow scroll" },
+    { "title": "Tail: wrap lines on/off", "command": "studio-tail.wrap", "words": "log tail wrap" },
+    { "title": "Tail: clear the view", "command": "studio-tail.clear", "words": "log tail clear" },
+    { "title": "Tail: next log", "command": "studio-tail.next", "words": "log tail next" },
+    { "title": "Tail: previous log", "command": "studio-tail.prev", "words": "log tail previous" }
+  ]
+}

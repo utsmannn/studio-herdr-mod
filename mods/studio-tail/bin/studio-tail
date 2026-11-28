@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# studio-tail: show a log file live in the Tail panel of Herdr's Studio layout.
+#
+# A log is registered as one JSON line in $STUDIO_TAIL_DIR (~/.cache/studio-tail);
+# the Tail mod watches that folder and reads the files as they grow. `run`
+# starts a command in the background with its output going to a log there.
+
+set -uo pipefail
+DIR="${STUDIO_TAIL_DIR:-$HOME/.cache/studio-tail}"
+LOGS="$DIR/logs"
+
+usage() {
+  cat <<'EOF'
+studio-tail: show a log file live in Herdr's Tail panel (Studio layout)
+
+  studio-tail add <file> [--name NAME] [--quiet]
+      Register a file (created if missing). Prints its id.
+  studio-tail run [--name NAME] [--quiet] -- <command> [args...]
+      Run a command in the background; stdout and stderr go to a log shown
+      in Tail, ending with its exit code. Prints the log path, pid and id.
+  studio-tail show [id|file]   Open the Tail panel (on that log).
+  studio-tail rm <id|file>     Stop listing a log (the file stays).
+  studio-tail ls               List the registered logs.
+
+--quiet: list the log without opening the Tail panel.
+EOF
+}
+
+die() { echo "studio-tail: $*" >&2; exit 1; }
+
+json() {
+  local s=$1
+  s=${s//\\/\\\\}; s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+
+absolute() {
+  local f=$1 d
+  d=$(dirname -- "$f")
+  mkdir -p -- "$d" || return 1
+  printf '%s/%s' "$(cd -- "$d" && pwd -P)" "$(basename -- "$f")"
+}
+
+id_of() { printf 'log-%s' "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; }
+
+field() { sed -n "s/.*\"$1\":\"\\([^\"]*\\)\".*/\\1/p" "$2" | head -n1; }
+
+resolve() {
+  local x=$1
+  if [ -f "$DIR/$x.json" ]; then printf '%s' "$x"; return; fi
+  local p; p=$(absolute "$x" 2>/dev/null) || return 1
+  printf '%s' "$(id_of "$p")"
+}
+
+# Old entries whose file is gone or quiet for 3 days, and run logs a week old.
+prune() {
+  local f p
+  for f in "$DIR"/*.json; do
+    [ -f "$f" ] || continue
+    [ -n "$(find "$f" -mtime +3 2>/dev/null)" ] || continue
+    p=$(field path "$f")
+    if [ ! -e "$p" ] || [ -n "$(find "$p" -mtime +3 2>/dev/null)" ]; then rm -f "$f" "${f%.json}.exit"; fi
+  done
+  find "$LOGS" -name '*.log' -mtime +7 -delete 2>/dev/null || true
+}
+
+# Opens the Tail panel in the Studio layout (no-op elsewhere or outside Herdr).
+show_panel() {
+  local id=${1:-} now
+  now=$(date +%s)
+  [ -n "$id" ] && printf '%s %s000\n' "$id" "$now" > "$DIR/.show"
+  command -v herdr-app >/dev/null 2>&1 || return 0
+  herdr-app do layout.select --stack right-drawer --child tail-tw >/dev/null 2>&1 \
+    && herdr-app do layout.show --id right-drawer >/dev/null 2>&1
+  return 0
+}
+
+# register <abs path> <name> [pid] [command]
+register() {
+  local path=$1 name=$2 pid=${3:-} cmd=${4:-} id
+  id=$(id_of "$path")
+  rm -f "$DIR/$id.exit"
+  {
+    printf '{"id":%s,"path":%s,"name":%s' "$(json "$id")" "$(json "$path")" "$(json "$name")"
+    printf ',"agent":%s,"cwd":%s,"at":%s000' "$(json "${HC_TERMINAL_ID:-}")" "$(json "$PWD")" "$(date +%s)"
+    [ -n "$pid" ] && printf ',"pid":%s,"cmd":%s' "$pid" "$(json "$cmd")"
+    printf '}\n'
+  } > "$DIR/$id.json.tmp" && mv "$DIR/$id.json.tmp" "$DIR/$id.json"
+  printf '%s' "$id"
+}
+
+cmd_add() {
+  local file="" name="" quiet=0
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --name) name=${2:-}; shift 2 ;;
+      --quiet|-q) quiet=1; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) [ -z "$file" ] || die "add: one file at a time"; file=$1; shift ;;
+    esac
+  done
+  [ -n "$file" ] || die "add: which file?"
+  local path id
+  path=$(absolute "$file") || die "add: can't make $(dirname -- "$file")"
+  [ -e "$path" ] || : > "$path" || die "add: can't create $path"
+  [ -n "$name" ] || name=$(basename -- "$path")
+  prune
+  id=$(register "$path" "$name")
+  [ "$quiet" = 1 ] || show_panel "$id"
+  echo "$id"
+}
+
+cmd_run() {
+  local name="" quiet=0
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --name) name=${2:-}; shift 2 ;;
+      --quiet|-q) quiet=1; shift ;;
+      --) shift; break ;;
+      -h|--help) usage; exit 0 ;;
+      *) break ;;
+    esac
+  done
+  [ $# -gt 0 ] || die "run: which command? (studio-tail run -- <command>)"
+  [ -n "$name" ] || name=$(basename -- "$1")
+  local slug log path id pid
+  slug=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-40)
+  log="$LOGS/$slug-$(date +%Y%m%d-%H%M%S).log"
+  : > "$log" || die "run: can't create $log"
+  path=$(absolute "$log")
+  id=$(id_of "$path")
+  prune
+  # Its own process group (set -m), so Stop in the panel ends the whole command.
+  set -m
+  nohup bash -c '
+    exitf=$1; shift
+    trap "" HUP
+    trap ":" TERM INT
+    printf "\$ %s\n\n" "$*"
+    "$@"
+    code=$?
+    printf "\n── exited %s · %s ──\n" "$code" "$(date "+%H:%M:%S")"
+    printf "%s %s000\n" "$code" "$(date +%s)" > "$exitf"
+  ' studio-tail-run "$DIR/$id.exit" "$@" >>"$path" 2>&1 </dev/null &
+  pid=$!
+  set +m
+  register "$path" "$name" "$pid" "$*" >/dev/null
+  [ "$quiet" = 1 ] || show_panel "$id"
+  echo "log: $path"
+  echo "pid: $pid"
+  echo "id:  $id"
+}
+
+cmd_show() {
+  local id=""
+  if [ $# -gt 0 ]; then id=$(resolve "$1") || die "show: no such log: $1"; fi
+  show_panel "$id"
+}
+
+cmd_rm() {
+  [ $# -gt 0 ] || die "rm: which log?"
+  local id; id=$(resolve "$1") || die "rm: no such log: $1"
+  [ -f "$DIR/$id.json" ] || die "rm: no such log: $1"
+  rm -f "$DIR/$id.json" "$DIR/$id.exit"
+  echo "removed $id"
+}
+
+cmd_ls() {
+  local f found=0
+  for f in "$DIR"/*.json; do
+    [ -f "$f" ] || continue
+    found=1
+    printf '%s\t%s\t%s\n' "$(field id "$f")" "$(field name "$f")" "$(field path "$f")"
+  done
+  [ "$found" = 1 ] || echo "no logs"
+}
+
+mkdir -p "$DIR" "$LOGS" || die "can't create $DIR"
+case ${1:-} in
+  add) shift; cmd_add "$@" ;;
+  run) shift; cmd_run "$@" ;;
+  show) shift; cmd_show "$@" ;;
+  rm|remove) shift; cmd_rm "$@" ;;
+  ls|list) cmd_ls ;;
+  ""|-h|--help|help) usage ;;
+  *) die "unknown command: $1 (see studio-tail --help)" ;;
+esac

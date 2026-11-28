@@ -59,7 +59,8 @@
                   "size": { "px": 691 }, "min": 260, "max": 960,
                   "children": [
                     { "id": "agents-tw", "type": "block", "content": { "mod": "studio-agents" } },
-                    { "id": "editor-tw", "type": "block", "content": { "mod": "studio-editor" } }
+                    { "id": "editor-tw", "type": "block", "content": { "mod": "studio-editor" } },
+                    { "id": "tail-tw", "type": "block", "content": { "mod": "studio-tail" } }
                   ]
                 }
               ]

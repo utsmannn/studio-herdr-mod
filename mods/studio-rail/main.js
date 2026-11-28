@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { props, layout, run, theme } from "herdr";
+import { props, layout, run, theme, shared } from "herdr";
 
 // IntelliJ IDEA (New UI) tool-window strip: a 34px rail of icon buttons.
 // Each button shows or hides one tool window; the shown one gets a purple pill.
@@ -33,6 +33,7 @@ const TOOLS = {
     top: [
       { id: "agents-tw", drawer: "right-drawer", icon: "sparkles", title: "Agents" },
       { id: "editor-tw", drawer: "right-drawer", icon: "file-code", title: "Code Editor" },
+      { id: "tail-tw", drawer: "right-drawer", icon: "scroll-text", title: "Tail", badge: "studio.tail" },
     ],
     bottom: [],
   },
@@ -66,13 +67,17 @@ export default class StudioRail extends View {
     const tools = TOOLS[side], root = layout();
     const button = (tool) => {
       const on = toolShown(root, tool);
-      return div().id(`rail-${tool.id}`).size(26).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+      // Tail: a dot while a log is being written or a command runs (red after a failed run).
+      const info = tool.badge ? shared(tool.badge) : null;
+      const badge = info?.failed ? D.red : info?.live ? D.working : null;
+      return div().id(`rail-${tool.id}`).size(26).flex_none().relative().flex().items_center().justify_center().rounded(6).cursor_pointer()
         .bg(on ? D.accent : D.chrome)
         .text_color(on ? D.ink : D.muted)
         .when(!on, (el) => el.hover((s) => s.bg(D.hover).text_color(D.fg)))
         .tooltip(tool.title)
         .on_click(() => toggleTool(layout(), tool))
-        .child(svg(icon(tool.icon)).size(15));
+        .child(svg(icon(tool.icon)).size(15))
+        .when(Boolean(badge), (el) => el.child(div().absolute().top(3).right(3).size(6).rounded(3).bg(badge).border_1().border_color(D.chrome)));
     };
     return v_flex().id("rail").size_full().items_center().py(6).gap(4).bg(D.chrome)
       .children(tools.top.map(button))
