@@ -33,6 +33,8 @@ export default class StudioAgents extends View {
     this.known = [];
     // The chosen agent, by its program key, remembered across starts.
     try { this.pickKey = localStorage.getItem("pick"); } catch { this.pickKey = null; }
+    // Machine groups folded shut, remembered across starts ("" is this Mac).
+    try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.focusedInput = false;
     this.input = InputState.new({ placeholder: "Ask an agent… (Enter to start)" });
     this.input.on("submit", (_e, cx) => this.ask(cx));
@@ -46,6 +48,12 @@ export default class StudioAgents extends View {
   }
 
   async close() { this.input?.release(); }
+
+  toggleMachine(m, cx) {
+    if (this.folded.has(m)) this.folded.delete(m); else this.folded.add(m);
+    try { localStorage.setItem("folded", JSON.stringify([...this.folded])); } catch {}
+    cx.notify();
+  }
 
   picked() { return this.known.find((a) => a.key === this.pickKey) ?? this.known[0] ?? null; }
 
@@ -154,14 +162,25 @@ export default class StudioAgents extends View {
       // Agents
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("agents-list").absolute().inset_0().overflow_y_scroll().py(4)
-          .children(machines.flatMap((m, gi) => [
-            h_flex().id(`machine-${m || "local"}`).h(24).flex_none().px(12).gap(6).items_center()
-              .when(gi > 0, (el) => el.mt(4).border_t(1).border_color(D.line))
-              .child(svg(icon(m ? "server" : "monitor")).size(11).text_color(D.muted))
-              .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(D.muted).child((m || "This Mac").toUpperCase()))
-              .child(div().flex_none().text_size(10.5).text_color(D.muted).child(String(groups.get(m).length))),
-            ...groups.get(m).map(row),
-          ]))
+          .children(machines.flatMap((m, gi) => {
+            const members = groups.get(m), open = !this.folded.has(m);
+            const busy = (st) => members.filter((a) => a.status === st).length;
+            return [
+              // Click to fold the machine's agents away (a folded group still shows who's busy).
+              h_flex().id(`machine-${m || "local"}`).h(26).flex_none().pl(8).pr(12).gap(6).items_center().cursor_pointer()
+                .hover((st) => st.bg(D.hover))
+                .when(gi > 0, (el) => el.mt(4).border_t(1).border_color(D.line))
+                .on_click((_e, cx) => this.toggleMachine(m, cx))
+                .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(D.muted))
+                .child(svg(icon(m ? "server" : "monitor")).size(11).flex_none().text_color(D.muted))
+                .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(D.muted).child((m || "This Mac").toUpperCase()))
+                .when(!open, (el) => el.children(["blocked", "working", "done"].filter((st) => busy(st) > 0).map((st) =>
+                  h_flex().flex_none().gap(3).items_center().text_size(10.5).text_color(STATUS[st].color)
+                    .child(div().size(6).rounded(3).bg(STATUS[st].color)).child(String(busy(st))))))
+                .child(div().flex_none().text_size(10.5).text_color(D.muted).child(String(members.length))),
+              ...(open ? members.map(row) : []),
+            ];
+          }))
           .when(!list.length, (el) => el.child(v_flex().px(20).pt(40).gap(10).items_center()
             .child(div().size(44).flex().items_center().justify_center().rounded(12).bg(alpha(D.accent, "22"))
               .child(svg(icon("sparkles")).size(22).text_color(D.accent)))
