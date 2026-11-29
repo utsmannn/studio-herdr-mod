@@ -25,7 +25,8 @@ function palette() {
 const alpha = (color, a) => `${String(color ?? "#000000").slice(0, 7)}${a}`;
 const icon = (name) => `mods/studio-rail/icons/${name}.svg`;
 
-const MAX_LINES = 10000, CAP = 512 * 1024, LIVE_MS = 4000, MAX_PARTIAL = 65536;
+const MAX_LINES = 10000, CAP = 512 * 1024, LIVE_MS = 4000, BUSY_MS = 10000, MAX_PARTIAL = 65536;
+const BUSY_FRAMES = ["", "•", "• •", "• • •"]; // the dots under the last line while it's still going
 
 const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const pad = (n) => String(n).padStart(2, "0");
@@ -284,7 +285,7 @@ export default class StudioTail extends View {
     }
     if (cur && b && this.sel === cur.id && r.chunk) changed = this.ingest(b, r.chunk) || changed;
     // Dots stop pulsing a few seconds after a log goes quiet.
-    const liveKey = entries.filter((e) => this.isLive(e)).map((e) => e.id).join(",");
+    const liveKey = `${entries.filter((e) => this.isLive(e)).map((e) => e.id).join(",")}|${entries.filter((e) => this.isBusy(e)).map((e) => e.id).join(",")}`;
     if (liveKey !== this.liveKey) { this.liveKey = liveKey; changed = true; }
     this.publish();
     if (changed) cx.notify();
@@ -333,6 +334,14 @@ export default class StudioTail extends View {
   isLive(e) {
     const s = this.sizes.get(e.id);
     return Boolean(s && s.size >= 0 && Date.now() - s.grewAt < LIVE_MS);
+  }
+
+  // Still going: a `run` until it exits, a plain log while it was written in the last few seconds.
+  isBusy(e) {
+    const s = this.sizes.get(e.id);
+    if (s?.size === -1) return false;
+    if (e.pid) return !this.exits[e.id] && this.alive.get(e.id) !== false;
+    return Boolean(s && s.grewAt && Date.now() - s.grewAt < BUSY_MS);
   }
 
   status(e) {
@@ -440,8 +449,8 @@ export default class StudioTail extends View {
   }
 
   // The shown lines, their row heights, and how wide the widest is.
-  layoutFor(cur, b, cols) {
-    const key = `${cur.id}|${b.version}|${cols}|${this.filter}|${b.partial.length}`;
+  layoutFor(cur, b, cols, busy) {
+    const key = `${cur.id}|${b.version}|${cols}|${this.filter}|${b.partial.length}|${busy}`;
     if (key === this.layoutKey) return this.layout;
     const all = b.partial ? [...b.lines, { ...lineOf(b.partial), live: true }] : b.lines;
     const q = this.filter.toLowerCase();
@@ -450,16 +459,21 @@ export default class StudioTail extends View {
       const l = all[i];
       if (!q || l.note || l.plain.toLowerCase().includes(q)) shown.push({ ...l, n: b.dropped + i + 1 });
     }
+    const matches = q ? shown.filter((l) => !l.note).length : 0;
+    const last = shown.length ? shown[shown.length - 1].n : b.dropped;
+    if (busy) shown.push({ busy: true, raw: "", plain: "", level: null, n: last + 1 });
     const rows = shown.map((l) => rowsOf(l.plain, cols));
     const widest = Number.isFinite(cols) ? 0 : shown.reduce((m, l) => Math.max(m, l.plain.length), 0);
-    const matches = q ? shown.filter((l) => !l.note).length : 0;
     this.layoutKey = key;
-    this.layout = { shown, rows, widest, matches, last: shown.length ? shown[shown.length - 1].n : b.dropped };
+    this.layout = { shown, rows, widest, matches, last };
     return this.layout;
   }
 
   row(l, ctx) {
     const { cols, lh, gutterW } = ctx;
+    if (l.busy) return h_flex().w_full().h(lh).items_center()
+      .child(div().w(gutterW).h(lh).flex_none())
+      .child(div().text_size(Math.round(lh * 0.9)).line_height(1).text_color(D.working).frames(BUSY_FRAMES, 320));
     const tint = l.level === "error" ? alpha(D.red, "16") : l.level === "warn" ? alpha(D.yellow, "10") : null;
     let runs = l.note ? [{ text: l.plain, color: D.muted }] : markLevel(parseAnsi(l.raw, D.ansi), l.level, D);
     runs = markMatches(runs, this.filter);
@@ -486,10 +500,10 @@ export default class StudioTail extends View {
     const w = this.viewW || 0;
     const cols = this.wrap ? Math.max(20, Math.floor((w - gutterW - 24) / cw)) : Infinity;
     const prevKey = this.layoutKey;
-    const lay = this.layoutFor(cur, b, cols);
+    const lay = this.layoutFor(cur, b, cols, this.isBusy(cur) && !b.missing && b.offset >= 0);
     if (this.layoutKey !== prevKey && this.follow && lay.shown.length) this.vscroll.scroll_to_bottom();
     const ctx = { cols, lh, gutterW };
-    const list = v_virtual_list("tail-lines", lay.shown.length, lay.rows.map((r) => r * lh), (i) => `L${lay.shown[i].n}${lay.shown[i].live ? "p" : ""}`, (range) => {
+    const list = v_virtual_list("tail-lines", lay.shown.length, lay.rows.map((r) => r * lh), (i) => (lay.shown[i].busy ? "busy" : `L${lay.shown[i].n}${lay.shown[i].live ? "p" : ""}`), (range) => {
       const out = [];
       for (let i = range.start; i < range.end; i++) out.push(this.row(lay.shown[i], ctx));
       return out;
@@ -502,7 +516,7 @@ export default class StudioTail extends View {
       .child(this.wrap ? list : div().id("tail-x").size_full().overflow_x_scrollbar()
         .child(div().w_full().min_w(gutterW + lay.widest * cw + 24).h_full().child(list)))
       .child(Scrollbar.vertical("tail-lines").viewport_from_layout().absolute().inset_0())
-      .when(!lay.shown.length, (el) => el.child(div().absolute().inset_0().flex().items_center().justify_center().text_size(11.5).text_color(D.muted)
+      .when(!lay.shown.some((l) => !l.busy), (el) => el.child(div().absolute().inset_0().flex().items_center().justify_center().text_size(11.5).text_color(D.muted)
         .child(b.missing ? "The file doesn't exist (yet)." : this.filter ? "No line matches the filter." : b.offset < 0 ? "Reading…" : "Empty so far. New lines show here as they're written.")))
       // Scrolled up while lines keep coming: a way back to the end.
       .when(!this.follow && this.newBelow > 0, (el) => el.child(h_flex().absolute().bottom(12).left(0).right(0).justify_center()
