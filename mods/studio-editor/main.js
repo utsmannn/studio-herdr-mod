@@ -82,7 +82,7 @@ export default class StudioEditor extends View {
           const e = shared("studio.activity")?.files?.[0];
           if (e) {
             setShared("studio.follow", false);
-            setShared("studio.open", { path: e.path, root: e.root, on: null, at: Date.now(), line: e.line, agent: e.name });
+            setShared("studio.open", { path: e.path, root: e.root, on: e.on ?? null, at: Date.now(), line: e.line, agent: e.name });
           }
         }
         cx.notify();
@@ -120,7 +120,7 @@ export default class StudioEditor extends View {
   take(request, cx) {
     this.seen = request.at;
     this.followed = request.auto ? request.agent ?? "agent" : null;
-    if (request.path === this.file) {
+    if (request.path === this.file && (request.on ?? null) === (this.on ?? null)) {
       // Same file: jump to an agent's edit (open-latest); auto follow is handled by the live reload.
       if (!request.auto && request.agent && request.line && this.code) this.showAgent(request.line, request.line);
       else if (!request.auto) this.code?.focus();
@@ -362,7 +362,7 @@ export default class StudioEditor extends View {
     D = palette();
     const request = this.paneMode ? null : shared("studio.open");
     if (request?.path && request.at !== this.seen) this.take(request, cx);
-    const edit = this.file ? (shared("studio.activity")?.files ?? []).find((e) => e.path === this.file) : null;
+    const edit = this.file ? (shared("studio.activity")?.files ?? []).find((e) => e.path === this.file && (e.on ?? null) === (this.on ?? null)) : null;
     if (edit && this.code && edit.at > (this.loadedAt ?? 0) && !this.reloading) this.reload(edit, cx);
     const editingNow = edit && Date.now() - edit.at < 120000 && agents().some((a) => edit.agents?.includes(a.address) && a.status === "working");
     // Locked while an agent is working on this file (an edit in the last minute).

@@ -108,7 +108,7 @@ export default class StudioStatus extends View {
       ], `${latest.path} · click to open`, () => {
         // Opened by hand: auto follow stops.
         setShared("studio.follow", false);
-        setShared("studio.open", { path: latest.path, root: latest.root, on: null, at: Date.now() });
+        setShared("studio.open", { path: latest.path, root: latest.root, on: latest.on ?? null, at: Date.now() });
         run("layout.select", { stack: "right-drawer", child: "editor-tw" });
         run("layout.show", { id: "right-drawer" });
       })))

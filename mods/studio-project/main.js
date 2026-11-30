@@ -32,6 +32,13 @@ const vcs = () => ({ M: D.cyan, A: D.green, N: D.orange, D: D.red, U: D.pink });
 const VCS_LABEL = { M: "Modified", A: "Added", N: "Untracked", D: "Deleted", U: "Conflict" };
 const RANK = { U: 5, M: 4, D: 3, A: 2, N: 1 };
 const PER_FOLDER = 500, TOTAL = 4000;
+const same = (a, b) => (a ?? null) === (b ?? null);
+// Shared "studio.follow" as {root, on}: older builds kept the root alone.
+function followScope(value) {
+  if (typeof value === "string" && value) return { root: value, on: null };
+  if (value && typeof value === "object" && typeof value.root === "string") return { root: value.root, on: value.on ?? null };
+  return null;
+}
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -56,6 +63,7 @@ export default class StudioProject extends View {
     this.marks = {};
     this.dirMarks = {};
     this.memory = new Map();
+    this.homes = new Map();    // another machine -> its home folder
     this.scroll = ScrollHandle.new();
     // An open request from before this start is not a reason to jump.
     this.revealSeen = shared("studio.open")?.at;
@@ -79,8 +87,8 @@ export default class StudioProject extends View {
   // request (auto follow into another repo) until focus moves elsewhere.
   target() {
     const loc = location(), lk = JSON.stringify(loc);
-    if (lk !== this.locKey) { this.locKey = lk; this.pinnedRoot = null; }
-    return this.pinnedRoot ? { cwd: this.pinnedRoot, on: null } : loc;
+    if (lk !== this.locKey) { this.locKey = lk; this.pinned = null; }
+    return this.pinned ? { cwd: this.pinned.root, on: this.pinned.on } : loc;
   }
 
   key() { return JSON.stringify(this.target()); }
@@ -125,6 +133,11 @@ export default class StudioProject extends View {
         const gitRoot = top?.code === 0 ? top.stdout.trim() : null;
         const root = gitRoot ?? loc.cwd;
         this.root = root; this.git = Boolean(gitRoot);
+        // Auto follow there needs that machine's home (never follow the home folder).
+        if (loc.on && !this.homes.has(loc.on)) {
+          const h = await exec("sh", ["-c", 'printf %s "$HOME"'], { on: loc.on }).catch(() => null);
+          if (h?.code === 0 && h.stdout) this.homes.set(loc.on, h.stdout);
+        }
         this.watch(root, cx);
         const entries = new Map();
         let total = 0;
@@ -187,22 +200,25 @@ export default class StudioProject extends View {
     run("layout.show", { id: "right-drawer" });
   }
 
-  // Auto follow needs a folder the tracker can watch: not the home folder (or
-  // above it), not another machine.
+  // Auto follow needs a repo folder the tracker watches: not the home folder (or
+  // above it), here or on another machine (whose home is known once listed).
   canFollow() {
-    const h = home(), root = this.root;
-    return Boolean(root) && !this.on && root !== "/" && root !== h && !h.startsWith(`${root}/`);
+    const h = this.on ? this.homes.get(this.on) : home(), root = this.root;
+    return Boolean(root && h) && root !== "/" && root !== h && !h.startsWith(`${root}/`);
   }
 
-  // Auto follow covers the repo shown here: shared "studio.follow" is its root.
+  // An edit in the repo shown here (path and machine).
+  mine(e) { return Boolean(this.root) && same(e.on, this.on) && e.path.startsWith(`${this.root}/`); }
+
+  // Auto follow covers the repo shown here: shared "studio.follow" is {root, on}.
   toggleFollow() {
-    const on = Boolean(shared("studio.follow"));
+    const on = Boolean(followScope(shared("studio.follow")));
     if (!on && !this.canFollow()) return;
-    setShared("studio.follow", on ? false : this.root);
+    setShared("studio.follow", on ? false : { root: this.root, on: this.on ?? null });
     if (on) return;
-    const latest = (shared("studio.activity")?.files ?? []).find((e) => e.path.startsWith(`${this.root}/`));
+    const latest = (shared("studio.activity")?.files ?? []).find((e) => this.mine(e));
     if (latest && Date.now() - latest.at < 10 * 60000) {
-      setShared("studio.open", { path: latest.path, root: latest.root, on: null, at: Date.now(), auto: true, agent: latest.name, line: latest.line ?? 1 });
+      setShared("studio.open", { path: latest.path, root: latest.root, on: latest.on ?? null, at: Date.now(), auto: true, agent: latest.name, line: latest.line ?? 1 });
       run("layout.select", { stack: "right-drawer", child: "editor-tw" });
       run("layout.show", { id: "right-drawer" });
     }
@@ -248,8 +264,8 @@ export default class StudioProject extends View {
     if (request?.at && request.at !== this.revealSeen) { this.revealSeen = request.at; this.wantReveal = request; }
     if (this.wantReveal) {
       const want = this.wantReveal;
-      if (want.root && want.root !== this.root && !want.on) {
-        if (this.pinnedRoot !== want.root) this.pinnedRoot = want.root;
+      if (want.root && (want.root !== this.root || !same(want.on, this.on))) {
+        if (this.pinned?.root !== want.root || !same(this.pinned?.on, want.on)) this.pinned = { root: want.root, on: want.on ?? null };
       } else if (want.root === this.root && !this.loading && this.entries.has("")) {
         this.wantReveal = null;
         if (want.path?.startsWith(`${this.root}/`)) this.revealPath(want.path.slice(this.root.length + 1), cx);
@@ -263,16 +279,16 @@ export default class StudioProject extends View {
       if (index >= 0) this.scroll.scroll_to_item(index, "center");
       this.scrollTarget = null;
     }
-    const canFollow = this.canFollow(), scope = shared("studio.follow");
-    // Home folder or another machine: auto follow switches off. Another repo: it moves along.
+    const canFollow = this.canFollow(), scope = followScope(shared("studio.follow"));
+    // A home folder: auto follow switches off. Another repo (or machine): it moves along.
     if (scope && this.root && !this.loading) {
-      if (!canFollow) setShared("studio.follow", false);
-      else if (scope !== this.root) setShared("studio.follow", this.root);
+      if (!canFollow) { if (!this.on || this.homes.has(this.on)) setShared("studio.follow", false); }
+      else if (scope.root !== this.root || !same(scope.on, this.on)) setShared("studio.follow", { root: this.root, on: this.on ?? null });
     }
     const now = Date.now(), following = canFollow && Boolean(scope);
     const edits = new Map(), liveDirs = new Set();
     for (const e of shared("studio.activity")?.files ?? []) {
-      if (!this.root || !e.path.startsWith(`${this.root}/`) || now - e.at > SHOW_EDITS_MS) continue;
+      if (!this.mine(e) || now - e.at > SHOW_EDITS_MS) continue;
       const rel = e.path.slice(this.root.length + 1);
       if (!edits.has(rel)) edits.set(rel, e);
       if (isLive(e, now)) {
@@ -280,11 +296,16 @@ export default class StudioProject extends View {
         for (let i = 1; i < parts.length; i++) liveDirs.add(parts.slice(0, i).join("/"));
       }
     }
-    const latest = (shared("studio.activity")?.files ?? []).find((e) => this.root && e.path.startsWith(`${this.root}/`));
+    const latest = (shared("studio.activity")?.files ?? []).find((e) => this.mine(e));
+    // Another machine has no file events here: an agent's edit there refreshes the tree.
+    if (this.on && latest && latest.at > (this.editSeen ?? 0)) {
+      if (this.editSeen !== undefined) this.dirtyAt = Date.now() + 400;
+      this.editSeen = latest.at;
+    }
     const latestLive = isLive(latest, now);
     const pulse = (el) => el.loop("opacity", { from: 0.25, to: 1, period: 1000 });
     const current = shared("studio.open");
-    const currentRel = current?.root === this.root && current?.path?.startsWith(`${this.root}/`) ? current.path.slice(this.root.length + 1) : null;
+    const currentRel = current?.root === this.root && same(current?.on, this.on) && current?.path?.startsWith(`${this.root}/`) ? current.path.slice(this.root.length + 1) : null;
     const rootName = this.root?.split("/").filter(Boolean).pop() ?? "";
     const changed = Object.keys(this.marks).length;
     const action = (id, name, tip, fn) => div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
@@ -301,7 +322,7 @@ export default class StudioProject extends View {
             .hover((s) => s.bg(following ? alpha(D.accent, "40") : D.hover).text_color(following ? D.accent : D.fg))
             .on_click(() => this.toggleFollow()))
           .when(!canFollow, (el) => el.opacity(0.35))
-          .tooltip(!canFollow ? (this.on ? "Auto follow only works on this Mac" : "Auto follow is off in the home folder: open a project folder") : following ? "Auto follow on: files open as agents edit them. Opening a file yourself turns it off." : "Follow agent edits")
+          .tooltip(!canFollow ? "Auto follow is off in the home folder: open a project folder" : following ? "Auto follow on: files open as agents edit them. Opening a file yourself turns it off." : "Follow agent edits")
           .child(svg(icon("crosshair")).size(14)))
         .child(action("project-refresh", "refresh", "Refresh", (_e, cx) => this.refresh(cx, true)))
         .child(action("project-collapse", "collapse", "Collapse all", (_e, cx) => { this.folders.clear(); for (const k of [...this.entries.keys()]) if (k) this.entries.delete(k); cx.notify(); }))

@@ -92,7 +92,7 @@ export default class StudioAgents extends View {
     // Opening a file from a card is opening it by hand: auto follow stops.
     const openEdit = (e) => {
       setShared("studio.follow", false);
-      setShared("studio.open", { path: e.path, root: e.root, on: null, at: Date.now() });
+      setShared("studio.open", { path: e.path, root: e.root, on: e.on ?? null, at: Date.now() });
       run("layout.select", { stack: "right-drawer", child: "editor-tw" });
       run("layout.show", { id: "right-drawer" });
     };

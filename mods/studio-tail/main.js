@@ -1,8 +1,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, VirtualListScrollHandle, v_virtual_list, Scrollbar, InputState, Input } from "gpui-base";
-import { theme, settings, agents, panes, focused, shared, setShared, watchFolder, pickFiles, run, nextCommand, checking, layout, window as appWindow } from "herdr";
+import { theme, settings, agents, panes, focused, shared, setShared, watchFolder, pickFiles, run, nextCommand, checking, layout, machines, window as appWindow } from "herdr";
 import { cleanLine, plainOf, parseAnsi, levelOf, markLevel, markMatches, rowsOf, chunkRuns } from "./lines.js";
-import { dir, readRegistry, tick, stopRun, addFile, removeEntry } from "./registry.js";
+import { dir, readRegistry, tick, remoteTick, stopRun, addFile, removeEntry } from "./registry.js";
 
 // Tail tool window: log files shown live as they grow. Agents register a file
 // with `studio-tail add <file>` or run a command with `studio-tail run -- <cmd>`
@@ -11,6 +11,8 @@ import { dir, readRegistry, tick, stopRun, addFile, removeEntry } from "./regist
 // It follows focus: switching agent or space shows that agent's logs, and when
 // it has none the drawer goes back to the panel shown before (Agents or Code
 // Editor), coming back to Tail for the next agent that has some.
+// Other machines' logs (agents there run studio-tail too) are asked for through
+// herdr-core: their ids and agents carry a `machine/` prefix, as Herdr's do.
 let D = {};
 function palette() {
   const t = theme();
@@ -50,6 +52,9 @@ const note = (text) => ({ raw: text, plain: text, level: null, note: true });
 export default class StudioTail extends View {
   init(_props, cx) {
     this.entries = []; this.exits = {}; this.showSeen = 0;
+    this.localReg = { entries: [], exits: {} };
+    this.remote = new Map();   // machine -> { entries, exits, key }, from its last answer
+    this.rbusy = new Set(); this.rwait = new Map();
     this.bufs = new Map(); this.sizes = new Map(); this.alive = new Map();
     this.liveKey = "";
     try { this.sel = localStorage.getItem("sel"); } catch { this.sel = null; }
@@ -89,17 +94,29 @@ export default class StudioTail extends View {
   async reload(cx) {
     const reg = await readRegistry();
     if (!reg.ok) return;
-    this.entries = reg.entries; this.exits = reg.exits;
-    const ids = new Set(reg.entries.map((e) => e.id));
-    for (const id of [...this.bufs.keys()]) if (!ids.has(id)) this.bufs.delete(id);
-    // `studio-tail add/run/show` asked to show this one.
-    if (reg.show && reg.show.at > this.showSeen && ids.has(reg.show.id)) {
+    this.localReg = { entries: reg.entries, exits: reg.exits };
+    this.combine();
+    // `studio-tail add/run/show` asked to show this one (the helper opened the panel).
+    if (reg.show && reg.show.at > this.showSeen && this.entries.some((e) => e.id === reg.show.id)) {
       this.showSeen = reg.show.at;
       try { localStorage.setItem("showSeen", String(reg.show.at)); } catch {}
       this.select(reg.show.id);
     }
-    if (!this.current() && reg.entries.length) this.select(this.pick(this.scoped()) ?? reg.entries[reg.entries.length - 1].id);
     cx.notify();
+  }
+
+  // This machine's logs and the other machines', oldest first.
+  combine() {
+    const entries = [...this.localReg.entries], exits = { ...this.localReg.exits };
+    for (const st of this.remote.values()) { entries.push(...st.entries); Object.assign(exits, st.exits); }
+    entries.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+    this.entries = entries; this.exits = exits;
+    const ids = new Set(entries.map((e) => e.id));
+    for (const id of [...this.bufs.keys()]) if (!ids.has(id)) this.bufs.delete(id);
+    // The selected log may be on a machine that hasn't answered yet.
+    const selOn = this.sel?.includes("/") ? this.sel.split("/")[0] : null;
+    const waiting = selOn && !this.remote.has(selOn) && machines().some((m) => m.name === selOn);
+    if (!this.current() && entries.length && !waiting) this.select(this.pick(this.scoped()) ?? entries[entries.length - 1].id);
   }
 
   // ── following focus ──
@@ -254,41 +271,109 @@ export default class StudioTail extends View {
       this.lastY = y;
     }
     this.n = (this.n ?? 0) + 1;
-    if (this.polling || (!shown && this.n % 6 !== 0)) return;
-    cx.spawn(async (cx) => this.poll(shown, cx));
+    if (!this.polling && (shown || this.n % 6 === 0)) cx.spawn(async (cx) => this.poll(shown, cx));
+    // Other machines: often for the shown log's, less for the rest, rarely while hidden.
+    const names = machines().filter((m) => m.name && m.layout === "ready").map((m) => m.name);
+    const curOn = this.current()?.on ?? null;
+    for (const on of names) {
+      const every = shown && curOn === on ? 2 : shown ? 5 : 15;
+      if (this.rbusy.has(on) || (this.rwait.get(on) ?? 0) > this.n || this.n % every !== 0) continue;
+      cx.spawn(async (cx) => this.pollRemote(on, shown, cx));
+    }
+    // A machine removed from Herdr: its logs go too.
+    const known = new Set(machines().map((m) => m.name));
+    if ([...this.remote.keys()].some((on) => !known.has(on))) {
+      for (const on of [...this.remote.keys()]) if (!known.has(on)) this.remote.delete(on);
+      this.combine();
+      cx.notify();
+    }
   }
 
-  async poll(shown, cx) {
-    this.polling = true;
-    const entries = this.entries, probes = [];
+  // Sizes and whether each run lives, from the answers to these entries' probes.
+  probes(entries, exits) {
+    const out = [];
     for (const e of entries) {
-      probes.push(e.path);
-      if (e.pid && !this.exits[e.id]) probes.push(`pid:${e.pid}`);
+      out.push(e.path);
+      if (e.pid && !exits[e.id]) out.push(`pid:${e.pid}`);
     }
-    const cur = shown ? this.current() : null;
-    const b = cur ? this.buf(cur.id) : null;
-    const r = await tick(probes, cur?.path ?? null, b?.offset ?? -1, CAP);
-    this.polling = false;
-    if (!r) return;
+    return out;
+  }
+
+  applySizes(entries, exits, answers) {
     let changed = false, i = 0;
     const now = Date.now();
     for (const e of entries) {
-      const size = Number(r.answers[i++] ?? -1), s = this.sizes.get(e.id);
+      const size = Number(answers[i++] ?? -1), s = this.sizes.get(e.id);
       if (!s || s.size !== size) {
         this.sizes.set(e.id, { size, grewAt: s && size > s.size ? now : s?.grewAt ?? 0 });
         changed = true;
       }
-      if (e.pid && !this.exits[e.id]) {
-        const alive = r.answers[i++] === "1";
+      if (e.pid && !exits[e.id]) {
+        const alive = answers[i++] === "1";
         if (this.alive.get(e.id) !== alive) { this.alive.set(e.id, alive); changed = true; }
       }
     }
-    if (cur && b && this.sel === cur.id && r.chunk) changed = this.ingest(b, r.chunk) || changed;
+    return changed;
+  }
+
+  settle(changed, cx) {
     // Dots stop pulsing a few seconds after a log goes quiet.
+    const entries = this.entries;
     const liveKey = `${entries.filter((e) => this.isLive(e)).map((e) => e.id).join(",")}|${entries.filter((e) => this.isBusy(e)).map((e) => e.id).join(",")}`;
     if (liveKey !== this.liveKey) { this.liveKey = liveKey; changed = true; }
     this.publish();
     if (changed) cx.notify();
+  }
+
+  async poll(shown, cx) {
+    this.polling = true;
+    const { entries, exits } = this.localReg;
+    const cur = shown ? this.current() : null, mine = cur && !cur.on ? cur : null;
+    const b = mine ? this.buf(mine.id) : null;
+    const r = await tick(this.probes(entries, exits), mine?.path ?? null, b?.offset ?? -1, CAP);
+    this.polling = false;
+    if (!r) return;
+    let changed = this.applySizes(entries, exits, r.answers);
+    if (mine && b && this.sel === mine.id && r.chunk) changed = this.ingest(b, r.chunk) || changed;
+    this.settle(changed, cx);
+  }
+
+  // Another machine: its list, sizes and the shown log's new bytes in one request.
+  async pollRemote(on, shown, cx) {
+    this.rbusy.add(on);
+    const st = this.remote.get(on) ?? { entries: [], exits: {}, key: "" };
+    const cur = shown ? this.current() : null, mine = cur?.on === on ? cur : null;
+    const b = mine ? this.buf(mine.id) : null;
+    let r = null;
+    try { r = await remoteTick(on, this.probes(st.entries, st.exits), mine?.path ?? null, b?.offset ?? -1, CAP); }
+    finally { this.rbusy.delete(on); }
+    // Unreachable or broken: leave it alone for half a minute.
+    if (!r) { this.rwait.set(on, this.n + 75); return; }
+    let changed = this.applySizes(st.entries, st.exits, r.answers);
+    const key = JSON.stringify([r.entries.map((e) => [e.id, e.at, e.pid ?? 0, e.agent]), r.exits]);
+    if (key !== st.key || !this.remote.has(on)) {
+      this.remote.set(on, { entries: r.entries, exits: r.exits, key });
+      this.combine();
+      changed = true;
+    }
+    // `studio-tail add/run/show` there: its helper opened that machine's window, this one opens here.
+    const seenKey = `showSeen:${on}`;
+    let seen = 0;
+    try { seen = Number(localStorage.getItem(seenKey) ?? 0); } catch {}
+    if (r.show && r.show.at > seen && this.entries.some((e) => e.id === r.show.id)) {
+      try { localStorage.setItem(seenKey, String(r.show.at)); } catch {}
+      if (seen && Math.abs(Date.now() - r.show.at) < 60000) {
+        this.select(r.show.id);
+        run("layout.select", { stack: "right-drawer", child: "tail-tw" });
+        run("layout.show", { id: "right-drawer" });
+        changed = true;
+      }
+    } else if (!seen) {
+      // Nothing to show yet: the next show there is new.
+      try { localStorage.setItem(seenKey, "1"); } catch {}
+    }
+    if (mine && b && this.sel === mine.id && r.chunk) changed = this.ingest(b, r.chunk) || changed;
+    this.settle(changed, cx);
   }
 
   ingest(b, chunk) {
@@ -373,22 +458,26 @@ export default class StudioTail extends View {
     // It belongs to the focused terminal, like a log an agent there showed.
     await addFile(files[0], focused()?.terminal ?? null);
     await this.reload(cx);
-    const added = this.entries.find((e) => e.path === files[0]) ?? this.entries[this.entries.length - 1];
+    const added = this.entries.find((e) => !e.on && e.path === files[0]) ?? this.entries[this.entries.length - 1];
     if (added) this.select(added.id);
     cx.notify();
   }
 
   async remove(e, cx) {
-    await removeEntry(e.id);
+    await removeEntry(e);
     if (this.sel === e.id) {
       const rest = this.listed().filter((x) => x.id !== e.id);
       this.select(rest.length ? rest[rest.length - 1].id : null);
     }
-    await this.reload(cx);
+    if (!e.on) { await this.reload(cx); return; }
+    const st = this.remote.get(e.on);
+    if (st) this.remote.set(e.on, { ...st, entries: st.entries.filter((x) => x.id !== e.id), key: "" });
+    this.combine();
+    cx.notify();
   }
 
   openInEditor(e) {
-    setShared("studio.open", { path: e.path, root: null, on: null, at: Date.now() });
+    setShared("studio.open", { path: e.path, root: null, on: e.on ?? null, at: Date.now() });
     run("layout.select", { stack: "right-drawer", child: "editor-tw" });
   }
 
@@ -422,7 +511,7 @@ export default class StudioTail extends View {
     const on = e.id === this.sel, st = this.status(e), a = this.agentOf(e), p = a?.program;
     return h_flex().id(`tail-${e.id}`).h(26).pl(8).pr(4).gap(6).flex_none().items_center().rounded(6).cursor_pointer()
       .bg(on ? D.sel : D.chrome).hover((s) => s.bg(on ? D.sel : D.hover))
-      .tooltip(`${e.path}\n${st.label}${a ? ` · ${a.pane_name || p?.name || a.app || e.agent}` : e.agent ? ` · ${e.agent}` : ""}`)
+      .tooltip(`${e.on ? `${e.on}:` : ""}${e.path}\n${st.label}${a ? ` · ${a.pane_name || p?.name || a.app || e.agent}` : e.agent ? ` · ${e.agent}` : ""}`)
       .on_click((_e, cx) => { this.select(e.id); cx.notify(); })
       .child(this.dot(st))
       .when(Boolean(p?.icon), (el) => el.child(p.tint ? svg(p.icon).size(12).flex_none().text_color(p.color ?? D.fg) : image(p.icon).size(12).flex_none()))
@@ -552,7 +641,7 @@ export default class StudioTail extends View {
       .child(this.button("tail-follow", "arrow-down-to-line", this.follow ? "Following the end (scroll up to pause)" : "Follow the end", () => this.setFollow(!this.follow), { on: this.follow, disabled: !cur }))
       .child(this.button("tail-wrap-btn", "wrap-text", this.wrap ? "Wrap lines: on" : "Wrap lines: off", () => this.toggleWrap(), { on: this.wrap, disabled: !cur }))
       .child(this.button("tail-clear", "eraser", "Clear the view (new lines keep coming)", () => this.clear(), { disabled: !cur }))
-      .when(Boolean(running), (el) => el.child(this.button("tail-stop", "square", "Stop the command", (cx) => cx.spawn(async () => stopRun(cur.pid)))))
+      .when(Boolean(running), (el) => el.child(this.button("tail-stop", "square", "Stop the command", (cx) => cx.spawn(async () => stopRun(cur.pid, cur.on)))))
       .child(this.button("tail-open", "file-text", "Open in Code Editor", () => this.openInEditor(cur), { disabled: !cur }))
       .child(this.button("tail-add", "plus", "Tail a file…", (cx) => cx.spawn(async (cx) => this.addFromPicker(cx))));
 
@@ -572,7 +661,7 @@ export default class StudioTail extends View {
       ? h_flex().h(22).flex_none().px(10).gap(10).items_center().border_t(1).border_color(D.line).text_size(10.5).text_color(D.muted)
         .child(this.dot(st, 6))
         .child(div().flex_none().text_color(st.kind === "fail" ? D.red : st.kind === "running" || st.kind === "live" ? D.working : D.muted).child(st.label))
-        .child(div().flex_1().min_w(0).truncate().child(cur.path))
+        .child(div().flex_1().min_w(0).truncate().child(cur.on ? `${cur.on}:${cur.path}` : cur.path))
         .when(size != null && size >= 0, (el) => el.child(div().flex_none().child(fmtSize(size))))
         .when(Boolean(b?.skipped), (el) => el.child(div().flex_none().tooltip("Older output wasn't loaded").child(`last ${fmtSize(CAP)}`)))
         .child(div().flex_none().child(a ? `${a.pane_name || a.program?.name || a.app} · ${cur.agent}` : cur.agent ? cur.agent : `added ${clock(cur.at)}`))

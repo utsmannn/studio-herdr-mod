@@ -11,11 +11,11 @@ Dites di Herdr app 0.1.18 (macOS).
 | Toolbar | `studio-toolbar` | Pemilih space, branch aktif, chip kuota + email per agent yang kelihatan di layar (jam reset ala status line), New agent, Search, Settings |
 | Strip tool window | `studio-rail` | Tombol ikon kiri/kanan buat buka-tutup drawer; ikon bersama ada di `mods/studio-rail/icons/` |
 | Tab | `studio-tabs` | Tab datar ala JetBrains, garis bawah accent di tab aktif |
-| Project | `studio-project` | Tree file dengan logo tiap bahasa (Material Icon Theme), warna status Git, penanda file yang lagi diedit agent, tombol target buat auto follow |
+| Project | `studio-project` | Tree file dengan logo tiap bahasa (Material Icon Theme), warna status Git, penanda file yang lagi diedit agent, tombol target buat auto follow (repo lokal maupun di mesin lain) |
 | Spaces | `studio-spaces` | Space per mesin, bisa dibuka ke tab-tabnya |
 | Agents | `studio-agents` | Daftar agent compact (status, file yang diedit), kolom tanya dengan ikon agent buat mulai agent baru |
 | Code Editor | `studio-editor` | Editor dengan Save/⌘S; editan agent tampil di "agent view" (baris yang berubah di tengah + highlight, terkunci selama agent masih ngedit) |
-| Tail | `studio-tail` | Log live dari agent yang kerja di background (`studio-tail add/run`): warna ANSI, tanda ERROR/WARN, filter, wrap, follow ujung, Stop. Ikut agent/workspace yang fokus; agent tanpa log → drawer balik ke Agents/Code Editor |
+| Tail | `studio-tail` | Log live dari agent yang kerja di background (`studio-tail add/run`): warna ANSI, tanda ERROR/WARN, filter, wrap, follow ujung, Stop. Ikut agent/workspace yang fokus (termasuk agent di mesin lain); agent tanpa log → drawer balik ke Agents/Code Editor |
 | Git | `studio-git` | Changes: diff Unified/Split (scroll horizontal sinkron per sisi), list/tree file, commit. Log: graph commit semua branch, label branch/remote/tag, Pull/Push/Fetch, detail commit |
 | Status bar | `studio-status` | Branch, jumlah file berubah, agent aktif, file yang lagi diedit agent, mesin; juga menjalankan pelacak edit agent |
 
@@ -56,6 +56,13 @@ studio-tail ls
 ```
 
 `--quiet` = daftar aja tanpa buka panel. Tiap log dicatat atas nama terminalnya (`$HC_TERMINAL_ID`), jadi panel ikut agent yang lagi fokus. Registry ada di `~/.cache/studio-tail/`, log dari `run` di `~/.cache/studio-tail/logs/` (dibersihkan setelah 7 hari).
+
+## Mesin lain (remote)
+
+Agent di mesin lain yang kebuka di Herdr (`hc machine ls`, terminal `mesin/tN`) juga diikuti:
+
+- **Tail**: registry `~/.cache/studio-tail` di mesin itu dibaca lewat herdr-core (`exec` dengan `on`), satu request berisi daftar log, ukuran, dan byte baru log yang tampil (sekitar tiap 0,8 detik buat log yang lagi dibuka, 2 detik buat sisanya, 6 detik kalau panel ketutup). Id dan agent dapat awalan `mesin/`, path di footer `mesin:/path`. Stop, hapus, dan buka di Code Editor jalan di mesin itu. Agent di sana butuh `studio-tail` juga (`./install.sh` di mesin itu, atau salin `mods/studio-tail/bin/studio-tail` ke PATH-nya kalau mesinnya gak pakai Herdr).
+- **Auto follow file**: repo tempat agent remote lagi `working` dicek tiap 1,5 detik di mesin itu (`find -newer` dengan file penanda di `$TMPDIR`, folder build/`node_modules` dilewati), lalu dikreditkan ke agent seperti biasa. Project, Code Editor (read-only buat file remote), kartu Agents, dan status bar ikut. `studio.follow` sekarang `{root, on}`.
 
 ## Update dari mesin ini
 
