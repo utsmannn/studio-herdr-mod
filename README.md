@@ -9,11 +9,11 @@ Dites di Herdr app 0.1.18 (macOS).
 | Bagian | Mod | Fungsi |
 |---|---|---|
 | Toolbar | `studio-toolbar` | Pemilih space, branch aktif, chip kuota + email per agent yang kelihatan di layar (jam reset ala status line), New agent, Search, Settings |
-| Strip tool window | `studio-rail` | Tombol ikon kiri/kanan buat buka-tutup drawer; ikon bersama ada di `mods/studio-rail/icons/` |
+| Strip tool window | `studio-rail` | Tombol ikon kiri/kanan buat buka-tutup drawer; agent yang di-pin nongol di strip kiri di bawah Spaces (ikon + label + titik status, klik = fokus, klik kanan = unpin); ikon bersama ada di `mods/studio-rail/icons/` |
 | Tab | `studio-tabs` | Tab datar ala JetBrains, garis bawah accent di tab aktif |
 | Project | `studio-project` | Tree file dengan logo tiap bahasa (Material Icon Theme), warna status Git, penanda file yang lagi diedit agent, tombol target buat auto follow (repo lokal maupun di mesin lain) |
-| Spaces | `studio-spaces` | Space per mesin, bisa dibuka ke tab-tabnya |
-| Agents | `studio-agents` | Daftar agent compact (status, file yang diedit), kolom tanya dengan ikon agent buat mulai agent baru |
+| Spaces | `studio-spaces` | Space per mesin, bisa dibuka ke tab-tabnya; klik kanan baris agent = pin/unpin ke strip kiri (yang di-pin ada ikon pin) |
+| Agents | `studio-agents` | Daftar agent compact (status, file yang diedit), tombol pin waktu baris di-hover (atau klik kanan) buat mindahin agent ke strip kiri, kolom tanya dengan ikon agent buat mulai agent baru |
 | Code Editor | `studio-editor` | Editor dengan Save/⌘S; editan agent tampil di "agent view" (baris yang berubah di tengah + highlight, terkunci selama agent masih ngedit) |
 | Tail | `studio-tail` | Log live dari agent yang kerja di background (`studio-tail add/run`): warna ANSI, tanda ERROR/WARN, filter, wrap, follow ujung, Stop. Ikut agent/workspace yang fokus (termasuk agent di mesin lain); agent tanpa log → drawer balik ke Agents/Code Editor |
 | Git | `studio-git` | Changes: diff Unified/Split (scroll horizontal sinkron per sisi), list/tree file, commit. Log: graph commit semua branch, label branch/remote/tag, Pull/Push/Fetch, detail commit |

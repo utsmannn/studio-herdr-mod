@@ -36,6 +36,7 @@ export default class StudioAgents extends View {
     // Machine groups folded shut, remembered across starts ("" is this Mac).
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.focusedInput = false;
+    this.hover = null;
     this.input = InputState.new({ placeholder: "Ask an agent… (Enter to start)" });
     this.input.on("submit", (_e, cx) => this.ask(cx));
     this.input.on("focus", (_e, cx) => { this.focusedInput = true; cx.notify(); });
@@ -53,6 +54,15 @@ export default class StudioAgents extends View {
     if (this.folded.has(m)) this.folded.delete(m); else this.folded.add(m);
     try { localStorage.setItem("folded", JSON.stringify([...this.folded])); } catch {}
     cx.notify();
+  }
+
+  // Pinning moves the agent to the left rail, under Spaces (studio-rail).
+  // Herdr keeps the pin on the terminal; "studio.pinOrder" only orders the rail.
+  pin(a) {
+    const still = new Set(agents().filter((g) => g.pinned).map((g) => g.address));
+    const order = (shared("studio.pinOrder") ?? []).filter((x) => x !== a.address && still.has(x));
+    setShared("studio.pinOrder", [...order, a.address]);
+    run("terminal.pin", { terminal: a.address, pinned: true });
   }
 
   picked() { return this.known.find((a) => a.key === this.pickKey) ?? this.known[0] ?? null; }
@@ -73,7 +83,12 @@ export default class StudioAgents extends View {
 
   render() {
     D = palette();
-    const sorted = [...agents()].sort((a, b) => Number(b.pinned) - Number(a.pinned) || RANK[a.status] - RANK[b.status] || b.seq - a.seq);
+    const all = agents();
+    // Pinned agents live in the left rail (studio-rail), in pin order, not in this list.
+    const order = shared("studio.pinOrder") ?? [];
+    const at = (a) => { const i = order.indexOf(a.address); return i < 0 ? 1e9 : i; };
+    const pinned = all.filter((a) => a.pinned).sort((x, y) => at(x) - at(y) || x.address.localeCompare(y.address));
+    const sorted = all.filter((a) => !a.pinned).sort((a, b) => RANK[a.status] - RANK[b.status] || b.seq - a.seq);
     // Grouped by machine: this Mac first, then the others by name.
     const machineOf = (a) => (a.address.includes("/") ? a.address.split("/")[0] : spaces().find((s) => s.id === a.space)?.machine ?? null);
     const groups = new Map();
@@ -84,7 +99,8 @@ export default class StudioAgents extends View {
     }
     const machines = [...groups.keys()].sort((x, y) => (x === "" ? -1 : y === "" ? 1 : x.localeCompare(y)));
     const list = machines.flatMap((m) => groups.get(m));
-    setAgentOrder(list.map((a) => a.address));
+    // Navigation (agent.next/prev/select) goes through the rail's pins first.
+    setAgentOrder([...pinned, ...list].map((a) => a.address));
     const STATUS = status();
     const now = Date.now();
     const activity = shared("studio.activity")?.files ?? [];
@@ -97,7 +113,7 @@ export default class StudioAgents extends View {
       run("layout.show", { id: "right-drawer" });
     };
     const counts = { working: 0, blocked: 0, done: 0, idle: 0 };
-    for (const a of list) counts[a.status] = (counts[a.status] ?? 0) + 1;
+    for (const a of all) counts[a.status] = (counts[a.status] ?? 0) + 1;
     const agent = this.picked();
 
     // A compact count per status, for the header.
@@ -116,18 +132,27 @@ export default class StudioAgents extends View {
       const latest = edits[0];
       const live = latest && a.status === "working" && now - latest.at < 120000;
       const second = (Boolean(title) && title !== name) || edits.length > 0;
+      const hovered = this.hover === a.address;
       return h_flex().id(`agent-${a.address}`).flex_none().relative().pl(12).pr(10).py(5).gap(8).items_start().cursor_pointer()
         .when(a.focused, (el) => el.bg(D.sel)).hover((s) => s.bg(a.focused ? D.sel : D.hover))
+        .on_hover((h, cx) => {
+          if (h) this.hover = a.address; else if (this.hover === a.address) this.hover = null;
+          cx.notify();
+        })
         .on_click(() => run("agent.focus", { terminal: a.address }))
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); run("terminal.pin", { terminal: a.address, pinned: !a.pinned }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
         .when(a.focused, (el) => el.child(div().absolute().left(0).top(0).bottom(0).w(2).bg(D.accent)))
         .child(div().size(16).mt(2).flex_none().flex().items_center().justify_center()
           .child(p?.icon ? (p.tint ? svg(p.icon).size(15).text_color(p.color ?? D.fg) : image(p.icon).size(15)) : svg(icon("sparkles")).size(14).text_color(D.accent)))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().h(20).gap(6).items_center()
             .child(div().flex_none().max_w(160).truncate().text_size(12.5).font_semibold().text_color(D.fg).child(name))
-            .when(a.pinned, (el) => el.child(div().flex_none().text_size(10).text_color(D.yellow).child("★")))
             .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(D.muted).child(`${a.space_name} › ${a.tab_name}`))
+            // Pin button, shown while the row is hovered.
+            .when(hovered, (el) => el.child(div().id(`pin-${a.address}`).size(18).flex_none().flex().items_center().justify_center().rounded(4)
+              .text_color(D.muted).hover((s) => s.bg(D.sel).text_color(D.fg)).tooltip("Pin to the left rail")
+              .on_click((_e, cx) => { cx.stop_propagation(); this.pin(a); })
+              .child(svg(icon("pin")).size(12))))
             .child(h_flex().flex_none().gap(4).items_center().text_size(10.5).text_color(st.color)
               .when(a.status === "working", (el) => el.child(svg(icon("spinner")).size(10).spin(900)))
               .when(a.status !== "working", (el) => el.child(div().size(6).rounded(3).bg(st.color)))
@@ -148,7 +173,10 @@ export default class StudioAgents extends View {
       .child(h_flex().h(34).flex_none().pl(12).pr(6).gap(6).items_center().border_b(1).border_color(D.line)
         .child(svg(icon("sparkles")).size(14).text_color(D.accent))
         .child(div().text_size(12.5).font_semibold().child("Agents"))
-        .child(div().text_size(11.5).text_color(D.muted).child(String(list.length)))
+        .child(div().text_size(11.5).text_color(D.muted).child(String(all.length)))
+        .when(pinned.length > 0, (el) => el.child(h_flex().id("agents-pinned").flex_none().gap(3).items_center().text_size(11).text_color(D.muted)
+          .tooltip(`${pinned.length} pinned in the left rail · right-click one there to unpin`)
+          .child(svg(icon("pin")).size(11)).child(String(pinned.length))))
         .child(div().flex_1())
         .child(h_flex().gap(8).mr(4).items_center().children(["working", "blocked", "done", "idle"].filter((s) => counts[s] > 0).map(tally)))
         .child(div().id("agents-new").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
@@ -181,7 +209,9 @@ export default class StudioAgents extends View {
               ...(open ? members.map(row) : []),
             ];
           }))
-          .when(!list.length, (el) => el.child(v_flex().px(20).pt(40).gap(10).items_center()
+          .when(!list.length && pinned.length > 0, (el) => el.child(div().px(20).pt(24).text_size(11.5).text_color(D.muted).text_center()
+            .child("Every agent is pinned in the left rail. Right-click one there to bring it back here.")))
+          .when(!all.length, (el) => el.child(v_flex().px(20).pt(40).gap(10).items_center()
             .child(div().size(44).flex().items_center().justify_center().rounded(12).bg(alpha(D.accent, "22"))
               .child(svg(icon("sparkles")).size(22).text_color(D.accent)))
             .child(div().text_size(13).font_semibold().child("No agents running"))
