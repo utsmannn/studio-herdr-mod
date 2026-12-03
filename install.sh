@@ -33,16 +33,43 @@ case ":$PATH:" in
   *) echo "✓ studio-tail in ~/.local/bin (add ~/.local/bin to PATH)" ;;
 esac
 
-# Neovim follows the Studio theme: a start package loads without touching init.lua.
-# studio-status writes the shown theme to ~/.cache/studio-theme/colors.json; the
-# `studio` colorscheme reads and watches it inside Herdr.
-NVIM_PACK="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/studio/start/studio-theme"
-mkdir -p "$NVIM_PACK"
-rsync -a --delete nvim/studio-theme/ "$NVIM_PACK/"
+# Neovim for Studio: its own config (NVIM_APPNAME=herdr-studio) in ~/.config/herdr-studio,
+# so ~/.config/nvim stays yours. Studio's Neovim button, Find and Changes open it.
+# The studio colorscheme follows the shown Herdr theme (studio-status writes
+# ~/.cache/studio-theme/colors.json): installed for Studio's Neovim and for your own.
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+NVIM_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-studio"
+mkdir -p "$NVIM_CFG"
+rsync -a --delete nvim/config/ "$NVIM_CFG/"
+for app in nvim herdr-studio; do
+  mkdir -p "$DATA/$app/site/pack/studio/start/studio-theme"
+  rsync -a --delete nvim/studio-theme/ "$DATA/$app/site/pack/studio/start/studio-theme/"
+done
+# Tree-sitter parsers your own Neovim already built (same Neovim, so they load as
+# they are): nothing to compile for those.
+for d in parser parser-info queries; do
+  [ -d "$DATA/nvim/site/$d" ] || continue
+  mkdir -p "$DATA/herdr-studio/site/$d"
+  rsync -a --ignore-existing "$DATA/nvim/site/$d/" "$DATA/herdr-studio/site/$d/"
+done
 if command -v nvim >/dev/null 2>&1; then
-  echo "✓ Neovim: colorscheme studio follows the Herdr theme (opt out: vim.g.studio_theme = false; lualine: theme = 'auto')"
+  # Plugins, then parsers and language servers (lua/studio/prepare.lua), headless,
+  # so the Neovim Studio opens has nothing left to install. Output: $NVIM_LOG.
+  NVIM_LOG="${TMPDIR:-/tmp}/herdr-studio-nvim-install.log"
+  echo "… Neovim for Studio: plugins, parsers, language servers (the first time takes a few minutes)"
+  if NVIM_APPNAME=herdr-studio nvim --headless "+PlugInstall --sync" +qa >"$NVIM_LOG" 2>&1 \
+    && NVIM_APPNAME=herdr-studio nvim --headless "+lua require('studio.prepare')()" +qa >>"$NVIM_LOG" 2>&1; then
+    echo "✓ Neovim for Studio in ~/.config/herdr-studio (outside Studio: NVIM_APPNAME=herdr-studio nvim)"
+  else
+    echo "· Neovim for Studio installed; what failed installs when it first opens (log: $NVIM_LOG)"
+  fi
+  missing=""
+  for c in tree-sitter:tree-sitter-cli code-minimap:code-minimap lazygit:lazygit fd:fd node:node; do
+    command -v "${c%%:*}" >/dev/null 2>&1 || missing="$missing ${c#*:}"
+  done
+  [ -z "$missing" ] || echo "· Neovim for Studio also uses:$missing (brew install$missing)"
 else
-  echo "✓ Neovim colorscheme studio installed (Neovim not found yet)"
+  echo "✓ Neovim config for Studio installed (Neovim not found yet: brew install neovim)"
 fi
 
 # Studio keys, only while the Studio layout shows: ⌘⇧O find file, ⌘⇧F find text,

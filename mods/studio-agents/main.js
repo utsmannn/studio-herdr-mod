@@ -1,6 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { agents, spaces, run, openOverlay, setAgentOrder, knownAgents, checking, theme, shared, setShared } from "herdr";
+import { agents, spaces, run, openOverlay, setAgentOrder, knownAgents, checking, theme } from "herdr";
+import { pinnedAgents, setPinned } from "./pins.js";
 
 // "Agents" tool window, after IntelliJ IDEA's AI Assistant panel:
 // a status summary, one card per running agent, and an ask box at the bottom
@@ -57,13 +58,8 @@ export default class StudioAgents extends View {
   }
 
   // Pinning moves the agent to the left rail, under Spaces (studio-rail).
-  // Herdr keeps the pin on the terminal; "studio.pinOrder" only orders the rail.
-  pin(a) {
-    const still = new Set(agents().filter((g) => g.pinned).map((g) => g.address));
-    const order = (shared("studio.pinOrder") ?? []).filter((x) => x !== a.address && still.has(x));
-    setShared("studio.pinOrder", [...order, a.address]);
-    run("terminal.pin", { terminal: a.address, pinned: true });
-  }
+  // Pins stay on this machine (pins.js), unlike Herdr's terminal.pin.
+  pin(a) { setPinned(a, true); }
 
   picked() { return this.known.find((a) => a.key === this.pickKey) ?? this.known[0] ?? null; }
 
@@ -85,10 +81,8 @@ export default class StudioAgents extends View {
     D = palette();
     const all = agents();
     // Pinned agents live in the left rail (studio-rail), in pin order, not in this list.
-    const order = shared("studio.pinOrder") ?? [];
-    const at = (a) => { const i = order.indexOf(a.address); return i < 0 ? 1e9 : i; };
-    const pinned = all.filter((a) => a.pinned).sort((x, y) => at(x) - at(y) || x.address.localeCompare(y.address));
-    const sorted = all.filter((a) => !a.pinned).sort((a, b) => RANK[a.status] - RANK[b.status] || b.seq - a.seq);
+    const pinned = pinnedAgents(), pinnedSet = new Set(pinned.map((a) => a.address));
+    const sorted = all.filter((a) => !pinnedSet.has(a.address)).sort((a, b) => RANK[a.status] - RANK[b.status] || b.seq - a.seq);
     // Grouped by machine: this Mac first, then the others by name.
     const machineOf = (a) => (a.address.includes("/") ? a.address.split("/")[0] : spaces().find((s) => s.id === a.space)?.machine ?? null);
     const groups = new Map();

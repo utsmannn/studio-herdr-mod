@@ -19,8 +19,10 @@ import { spaces, panes, terminals, exec, hc, run, notify, shared, setShared } fr
 // hc run --bg opens the pty at 200x120; Herdr sets the pane's size only once the
 // tab is shown. A resize while nvim is still starting leaves a garbled screen
 // (rows cut at the top, statuslines stacked), so wait for it (3 s at most).
+// Studio's own Neovim config (install.sh: ~/.config/herdr-studio) when the machine has it.
 const START = [
   'd="$HOME/.cache/studio-nvim"; mkdir -p "$d"; s="$d/$1.sock"; shift; rm -f "$s"',
+  '[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-studio/init.lua" ] && export NVIM_APPNAME=herdr-studio',
   'z=$(stty size 2>/dev/null); i=0',
   'while [ -n "$z" ] && [ $i -lt 60 ] && [ "$(stty size 2>/dev/null)" = "$z" ]; do sleep 0.05; i=$((i+1)); done',
   '[ $i -lt 60 ] && [ -n "$z" ] && sleep 0.15',
@@ -30,7 +32,7 @@ const START = [
 const REMOTE = [
   'want="$1"; sock=""; [ -n "$2" ] && sock="$HOME/.cache/studio-nvim/$2.sock"',
   'if [ ! -S "$sock" ]; then sock=""',
-  '  for s in "${XDG_RUNTIME_DIR:-/nonexistent}"/nvim.*.0 "${TMPDIR:-/tmp}"/nvim.*/*/nvim.*.0 /tmp/nvim.*/*/nvim.*.0 "$HOME"/.cache/studio-nvim/*.sock; do',
+  '  for s in "${XDG_RUNTIME_DIR:-/nonexistent}"/*.*.0 "${TMPDIR:-/tmp}"/nvim.*/*/*.*.0 /tmp/nvim.*/*/*.*.0 "$HOME"/.cache/studio-nvim/*.sock; do',
   '    [ -S "$s" ] || continue',
   '    [ "$(nvim --server "$s" --remote-expr \'getenv("HC_TERMINAL_ID")\' 2>/dev/null)" = "$want" ] && { sock="$s"; break; }',
   '  done',

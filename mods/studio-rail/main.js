@@ -1,6 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { props, layout, run, theme, shared, agents } from "herdr";
+import { props, layout, run, theme, shared } from "herdr";
+import { pinnedAgents, setPinned } from "./pins.js";
 
 // IntelliJ IDEA (New UI) tool-window strip: a 34px rail of icon buttons.
 // Each button shows or hides one tool window; the shown one gets a purple pill.
@@ -59,13 +60,7 @@ export function toggleTool(root, tool) {
   run("layout.show", { id: tool.drawer });
 }
 
-// Pinned agents (Herdr's own terminal.pin), in the order they were pinned from
-// the Agents panel (shared "studio.pinOrder"); pins made elsewhere go last.
-export function pinnedAgents() {
-  const order = shared("studio.pinOrder") ?? [];
-  const at = (a) => { const i = order.indexOf(a.address); return i < 0 ? 1e9 : i; };
-  return agents().filter((a) => a.pinned).sort((x, y) => at(x) - at(y) || x.address.localeCompare(y.address));
-}
+// Pinned agents (pins.js: this machine only), in the order they were pinned.
 
 const STATUS_LABEL = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
 
@@ -85,7 +80,7 @@ function pinButton(a) {
     .when(!a.focused, (el) => el.hover((s) => s.bg(D.hover)))
     .tooltip(tip)
     .on_click(() => run("agent.focus", { terminal: a.address }))
-    .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); run("terminal.pin", { terminal: a.address, pinned: false }); })
+    .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); setPinned(a, false); })
     .child(p?.icon ? (p.tint ? svg(p.icon).size(15).text_color(p.color ?? D.fg) : image(p.icon).size(15)) : svg(icon("sparkles")).size(14).text_color(D.accent))
     .child(div().w(28).text_center().truncate().text_size(8.5).text_color(a.focused ? D.fg : D.muted).child(label))
     .when(Boolean(dot), (el) => el.child(div().absolute().top(2).right(3).size(6).rounded(3).bg(dot).border_1().border_color(D.chrome)

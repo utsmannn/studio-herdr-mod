@@ -1,6 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
-import { spaces, panes, agents, run, openOverlay, theme, shared, setShared } from "herdr";
+import { spaces, panes, agents, run, openOverlay, theme } from "herdr";
+import { isPinned, setPinned } from "./pins.js";
 
 // "Spaces" tool window: spaces grouped by machine, each one folding open to its tabs.
 // Every color comes from the shown theme, so the theme picker recolors this mod.
@@ -33,15 +34,9 @@ const statusMark = (status) => status === "working"
   ? svg(icon("spinner")).size(11).flex_none().text_color(D.working).spin(900)
   : status === "blocked" || status === "done" ? div().size(7).rounded(4).flex_none().bg(status === "blocked" ? D.blocked : D.done) : null;
 
-// Same pin as the Agents panel: Herdr's terminal.pin moves the agent to the left
-// rail (studio-rail); "studio.pinOrder" keeps the rail in pin order.
-function togglePin(a) {
-  if (a.pinned) { run("terminal.pin", { terminal: a.address, pinned: false }); return; }
-  const still = new Set(agents().filter((g) => g.pinned).map((g) => g.address));
-  const order = (shared("studio.pinOrder") ?? []).filter((x) => x !== a.address && still.has(x));
-  setShared("studio.pinOrder", [...order, a.address]);
-  run("terminal.pin", { terminal: a.address, pinned: true });
-}
+// Same pin as the Agents panel: it moves the agent to the left rail (studio-rail),
+// on this machine only (pins.js).
+function togglePin(a) { setPinned(a, !isPinned(a)); }
 
 export function toolHeader(title, subtitle, actions, hideId) {
   return h_flex().h(34).flex_none().pl(12).pr(6).gap(4).items_center().border_b(1).border_color(D.line)
@@ -109,11 +104,11 @@ export default class StudioSpaces extends View {
         .when(on, (el) => el.bg(D.sel)).hover((st) => st.bg(D.hover))
         .on_click(() => { run("space.select", { id: s.id }); run("tab.select", { id: tab.id }); })
         .when(Boolean(agent), (el) => el
-          .tooltip(agent.pinned ? "Pinned to the left rail · right-click to unpin" : "Right-click to pin to the left rail")
+          .tooltip(isPinned(agent) ? "Pinned to the left rail · right-click to unpin" : "Right-click to pin to the left rail")
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); togglePin(agent); }))
         .child(program?.icon ? (program.tint ? svg(program.icon).size(13).text_color(D.muted) : image(program.icon).size(13)) : svg(icon("terminal")).size(13).text_color(D.muted))
         .child(div().flex_1().min_w(0).truncate().text_color(on ? D.fg : D.muted).child(tab.named ? tab.name : program?.name ?? `Tab ${tab.index}`))
-        .when(Boolean(agent?.pinned), (el) => el.child(svg(icon("pin")).size(11).flex_none().text_color(D.muted)))
+        .when(Boolean(agent && isPinned(agent)), (el) => el.child(svg(icon("pin")).size(11).flex_none().text_color(D.muted)))
         .when(Boolean(statusMark(tab.status)), (el) => el.child(statusMark(tab.status)));
     };
     const spaceRow = (s) => {

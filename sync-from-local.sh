@@ -8,6 +8,9 @@ cp "$H/themes/dracula.json" themes/
 for m in "$H"/mods/studio-*; do
   rsync -a --delete --exclude gpui-kit.d.ts --exclude jsconfig.json "$m/" "mods/$(basename "$m")/"
 done
+# Neovim for Studio (NVIM_APPNAME=herdr-studio), as edited on this machine
+NVIM_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-studio"
+[ -d "$NVIM_CFG" ] && rsync -a --delete "$NVIM_CFG/" nvim/config/
 for m in mods/studio-*; do
   [ -d "$H/$m" ] || echo "· $m is not in $H/mods any more: delete it here if it is retired"
 done

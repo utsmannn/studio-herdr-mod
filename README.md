@@ -9,7 +9,7 @@ Dites di Herdr app 0.1.18 (macOS).
 | Bagian | Mod | Fungsi |
 |---|---|---|
 | Toolbar | `studio-toolbar` | Pemilih space, branch aktif, chip kuota + email per agent yang kelihatan di layar (jam reset ala status line), New agent, Search, Settings |
-| Strip tool window | `studio-rail` | Tombol ikon kiri/kanan buat buka-tutup drawer; agent yang di-pin nongol di strip kiri di bawah Spaces (ikon + label + titik status, klik = fokus, klik kanan = unpin); ikon bersama ada di `mods/studio-rail/icons/` |
+| Strip tool window | `studio-rail` | Tombol ikon kiri/kanan buat buka-tutup drawer; agent yang di-pin nongol di strip kiri di bawah Spaces (ikon + label + titik status, klik = fokus, klik kanan = unpin); pin cuma di mesin ini (shared state `studio.pins`, `pins.js`), gak ikut ke client Herdr lain kayak `terminal.pin` bawaan Herdr; ikon bersama ada di `mods/studio-rail/icons/` |
 | Tab | `studio-tabs` | Tab datar ala JetBrains, garis bawah accent di tab aktif; tombol Neovim di sebelah `+`; klik kanan tab → Send to pane / Open Neovim (menu dari `studio-menu`); juga yang ngurus permintaan buka Neovim dari mod lain |
 | Spaces | `studio-spaces` | Space per mesin, bisa dibuka ke tab-tabnya; klik header mesin buat lipat/buka semua space-nya (diinget; header yang kelipat tetap nunjukin jumlah space yang sibuk dan ke-highlight kalau space yang tampil ada di dalamnya); klik kanan baris agent = pin/unpin ke strip kiri (yang di-pin ada ikon pin) |
 | Agents | `studio-agents` | Daftar agent compact (status, judul), tombol pin waktu baris di-hover (atau klik kanan) buat mindahin agent ke strip kiri, kolom tanya dengan ikon agent buat mulai agent baru |
@@ -25,6 +25,9 @@ Project, Code Editor, dan auto follow edit agent udah dibuang (berat di MacBook 
 
 ## Neovim di Studio
 
+- **Config Neovim-nya ikut repo ini** (`nvim/config`), bukan dari dotfiles: `install.sh` masang ke `~/.config/herdr-studio` dan Studio buka Neovim dengan `NVIM_APPNAME=herdr-studio`, jadi `~/.config/nvim` lu gak disentuh. Isinya: mouse, `Ctrl+S`/`Cmd+S` save, Neo-tree (`Ctrl+E`), bufferline, lualine, minimap, Telescope, treesitter, LSP (ts_ls, pyright, kotlin, svelte lewat Mason), gitsigns, diffview, lazygit (`<leader>gg`), toggleterm, which-key. Plugin pakai vim-plug di `~/.local/share/herdr-studio`.
+- `install.sh` nyiapin semuanya headless biar pas Studio buka Neovim gak ada output install: plugin (`PlugInstall --sync`), lalu `lua/studio/prepare.lua` (parser treesitter + language server via `MasonInstall`). Parser yang udah dibangun Neovim lu sendiri (`~/.local/share/nvim/site/parser`) disalin dulu, jadi gak perlu compile. Log: `$TMPDIR/herdr-studio-nvim-install.log`. Parser gak di-install tiap start (compiler yang rusak bakal nyampah error); tambah sendiri pakai `:TSInstall <lang>`.
+- Coba di luar Studio: `NVIM_APPNAME=herdr-studio nvim`. Ngedit config-nya di `~/.config/herdr-studio`, lalu `./sync-from-local.sh` balikin ke repo.
 - **Satu space, satu Neovim.** Tombol Neovim di tab bar (atau `⌘⇧E`, atau klik kanan tab › Open Neovim) buka Neovim di tab baru kalau belum ada, kalau udah ada pindah ke tab-nya. Neovim yang lu buka sendiri dari shell di space itu juga dihitung (gak dibikinin yang kedua), dan file dari Find/Changes/Tail dibuka di situ lewat socket server bawaannya (dicari dengan nanya `HC_TERMINAL_ID` tiap socket). Ikon hijau + titik = lagi jalan di space ini.
 - Dibuka kayak `nvim .` di root git folder yang fokus (kalau bukan repo, foldernya sendiri), dengan README.md kebuka di samping File Explorer. Urutan: `README.md`, `AGENTS.md`, `CLAUDE.md`, readme lain, file teks lain di root; gak ada sama sekali → explorer aja.
 - File dari Find, Changes, dan Tail dibuka di Neovim yang sama lewat socket `~/.cache/studio-nvim/<space>.sock` (`nvim --listen`, lalu `--remote-expr` + `drop`), bukan bikin tab baru. Neovim jalan tanpa shell: `:q` = tab-nya ketutup.
@@ -40,7 +43,7 @@ Herdr cuma ngerti satu chord, jadi Shift-Shift dibikin di Karabiner: rule `karab
 
 ## Neovim ikut tema Studio
 
-`install.sh` juga masang colorscheme `studio` buat Neovim di `~/.local/share/nvim/site/pack/studio/start/studio-theme` (start package, jadi ke-load tanpa ngubah `init.lua`).
+`install.sh` juga masang colorscheme `studio` sebagai start package (ke-load tanpa ngubah `init.lua`), buat Neovim Studio (`~/.local/share/herdr-studio/site/pack/studio/start/studio-theme`) dan Neovim lu sendiri (`~/.local/share/nvim/site/pack/…`).
 
 - `studio-status` nulis warna tema yang tampil ke `~/.cache/studio-theme/colors.json` tiap temanya berubah (dicek per detik, ditulis cuma kalau beda).
 - Di terminal Herdr (`$HC_TERMINAL_ID` ada), Neovim otomatis pindah ke `studio` waktu start, lalu nge-watch file itu: ganti tema di theme picker → semua Neovim yang kebuka ikut ganti warna, termasuk terang/gelap.
