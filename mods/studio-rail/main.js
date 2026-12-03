@@ -22,7 +22,6 @@ const icon = (name) => `mods/studio-rail/icons/${name}.svg`;
 const TOOLS = {
   left: {
     top: [
-      { id: "project-tw", drawer: "left-drawer", icon: "folder", title: "Project" },
       { id: "spaces-tw", drawer: "left-drawer", icon: "layers", title: "Spaces" },
     ],
     bottom: [
@@ -32,7 +31,7 @@ const TOOLS = {
   right: {
     top: [
       { id: "agents-tw", drawer: "right-drawer", icon: "sparkles", title: "Agents" },
-      { id: "editor-tw", drawer: "right-drawer", icon: "file-code", title: "Code Editor" },
+      { id: "changes-tw", drawer: "right-drawer", icon: "file-diff", title: "Changes" },
       { id: "tail-tw", drawer: "right-drawer", icon: "scroll-text", title: "Tail", badge: "studio.tail" },
     ],
     bottom: [],

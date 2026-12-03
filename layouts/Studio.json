@@ -26,10 +26,9 @@
               "divider": { "width": 1, "color": "border", "hover": "accent" },
               "children": [
                 {
-                  "id": "left-drawer", "type": "stack", "active": "project-tw",
+                  "id": "left-drawer", "type": "stack", "active": "spaces-tw",
                   "size": { "px": 280 }, "min": 180, "max": 640,
                   "children": [
-                    { "id": "project-tw", "type": "block", "content": { "mod": "studio-project" } },
                     { "id": "spaces-tw", "type": "block", "content": { "mod": "studio-spaces" } }
                   ]
                 },
@@ -55,11 +54,11 @@
                   ]
                 },
                 {
-                  "id": "right-drawer", "type": "stack", "active": "editor-tw",
-                  "size": { "px": 691 }, "min": 260, "max": 960,
+                  "id": "right-drawer", "type": "stack", "active": "changes-tw",
+                  "size": { "px": 340 }, "min": 260, "max": 960,
                   "children": [
                     { "id": "agents-tw", "type": "block", "content": { "mod": "studio-agents" } },
-                    { "id": "editor-tw", "type": "block", "content": { "mod": "studio-editor" } },
+                    { "id": "changes-tw", "type": "block", "content": { "mod": "studio-changes" } },
                     { "id": "tail-tw", "type": "block", "content": { "mod": "studio-tail" } }
                   ]
                 }

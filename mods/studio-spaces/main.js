@@ -65,6 +65,14 @@ export default class StudioSpaces extends View {
   init() {
     try { this.open = new Set(JSON.parse(localStorage.getItem("open") ?? "[]")); } catch { this.open = new Set(); }
     try { this.closed = new Set(JSON.parse(localStorage.getItem("closed") ?? "[]")); } catch { this.closed = new Set(); }
+    // Machine groups folded shut, remembered across starts ("" is this Mac).
+    try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
+  }
+
+  toggleMachine(m, cx) {
+    if (this.folded.has(m)) this.folded.delete(m); else this.folded.add(m);
+    try { localStorage.setItem("folded", JSON.stringify([...this.folded])); } catch {}
+    cx.notify();
   }
 
   toggle(space, cx) {
@@ -85,9 +93,9 @@ export default class StudioSpaces extends View {
     const list = spaces();
     const groups = [];
     for (const s of list) {
-      const name = s.machine ?? "This Mac";
-      let g = groups.find((x) => x.name === name);
-      if (!g) groups.push(g = { name, items: [] });
+      const key = s.machine ?? "";
+      let g = groups.find((x) => x.key === key);
+      if (!g) groups.push(g = { key, name: s.machine ?? "This Mac", items: [] });
       g.items.push(s);
     }
     const allAgents = agents();
@@ -134,11 +142,28 @@ export default class StudioSpaces extends View {
       ], "left-drawer"))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("spaces-list").absolute().inset_0().overflow_y_scroll().py(4)
-          .children(groups.map((g) => v_flex().flex_none()
-            .child(h_flex().h(24).flex_none().px(12).gap(6).items_center().text_size(10.5).font_semibold().text_color(D.muted)
-              .child(svg(icon(g.name === "This Mac" ? "monitor" : "server")).size(11))
-              .child(g.name.toUpperCase()))
-            .children(g.items.map(spaceRow))))
+          .children(groups.map((g, gi) => {
+            const open = !this.folded.has(g.key);
+            const busy = (st) => g.items.filter((s) => s.status === st).length;
+            const color = { blocked: D.blocked, working: D.working, done: D.done };
+            return v_flex().flex_none()
+              // Click to fold the machine's spaces away (a folded group still shows
+              // which spaces are busy, and is marked when it holds the shown space).
+              .child(h_flex().id(`machine-${g.key || "local"}`).h(26).flex_none().pl(8).pr(10).gap(6).items_center().cursor_pointer()
+                .when(gi > 0, (el) => el.mt(4).border_t(1).border_color(D.line))
+                .when(!open && g.items.some((s) => s.active), (el) => el.bg(D.sel))
+                .hover((st) => st.bg(D.hover))
+                .tooltip(open ? "Fold this machine's spaces" : "Show this machine's spaces")
+                .on_click((_e, cx) => this.toggleMachine(g.key, cx))
+                .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(D.muted))
+                .child(svg(icon(g.key ? "server" : "monitor")).size(11).flex_none().text_color(D.muted))
+                .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(D.muted).child(g.name.toUpperCase()))
+                .when(!open, (el) => el.children(["blocked", "working", "done"].filter((st) => busy(st) > 0).map((st) =>
+                  h_flex().flex_none().gap(3).items_center().text_size(10.5).text_color(color[st])
+                    .child(div().size(6).rounded(3).bg(color[st])).child(String(busy(st))))))
+                .child(div().flex_none().text_size(10.5).text_color(D.muted).child(String(g.items.length))))
+              .when(open, (el) => el.children(g.items.map(spaceRow)));
+          }))
           .when(!list.length, (el) => el.child(div().p(12).text_size(12).text_color(D.muted).child("No spaces yet"))))
         .child(Scrollbar.vertical("spaces-list").absolute().inset_0()));
   }

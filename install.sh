@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the Studio layout for the Herdr app into ~/.config/herdr-app.
-#   ./install.sh               layout, theme, mods, and the editor's ⌘S key
+#   ./install.sh               layout, theme, mods, Studio keys, and the double-Shift Karabiner rule
 #   ./install.sh --statusline  also add the quota sidecar to Claude Code's and agy's status line scripts
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,6 +11,10 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$H/layouts" "$H/themes" "$H/mods"
 cp layouts/Studio.json layouts/studio.svg "$H/layouts/"
 cp themes/dracula.json "$H/themes/"
+# Retired mods (Project, Code Editor): the layout above no longer uses them.
+for m in studio-project studio-editor; do
+  [ -d "$H/mods/$m" ] && rm -rf "$H/mods/$m" && echo "✓ removed retired mod $m"
+done
 for m in mods/studio-*; do
   d="$H/mods/$(basename "$m")"
   # mod.json first: a folder Herdr sees without one gets docked into the shown layout.
@@ -29,19 +33,54 @@ case ":$PATH:" in
   *) echo "✓ studio-tail in ~/.local/bin (add ~/.local/bin to PATH)" ;;
 esac
 
-# ⌘S in the Code Editor
+# Neovim follows the Studio theme: a start package loads without touching init.lua.
+# studio-status writes the shown theme to ~/.cache/studio-theme/colors.json; the
+# `studio` colorscheme reads and watches it inside Herdr.
+NVIM_PACK="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/studio/start/studio-theme"
+mkdir -p "$NVIM_PACK"
+rsync -a --delete nvim/studio-theme/ "$NVIM_PACK/"
+if command -v nvim >/dev/null 2>&1; then
+  echo "✓ Neovim: colorscheme studio follows the Herdr theme (opt out: vim.g.studio_theme = false; lualine: theme = 'auto')"
+else
+  echo "✓ Neovim colorscheme studio installed (Neovim not found yet)"
+fi
+
+# Studio keys, only while the Studio layout shows: ⌘⇧O find file, ⌘⇧F find text,
+# ⌘⇧E Neovim. The retired Code Editor's ⌘S section goes.
 python3 - "$H/keys.json" "$STAMP" <<'PY'
 import json, os, shutil, sys
 path, stamp = sys.argv[1], sys.argv[2]
 keys = json.load(open(path)) if os.path.exists(path) else {}
-if keys.get("mod:studio-editor", {}).get("cmd-s") == "studio-editor.save":
-    print("✓ keys.json already has the editor's ⌘S")
-else:
+want = {"cmd-shift-o": "studio-tabs.find-files", "cmd-shift-f": "studio-tabs.find-text", "cmd-shift-e": "studio-tabs.nvim"}
+section = keys.setdefault("layout:Studio", {})
+changed = False
+for k, v in want.items():
+    if k not in section:
+        section[k] = v; changed = True
+    elif section[k] != v:
+        print(f"· keys.json layout:Studio {k} is {section[k]!r}, left as is")
+if keys.get("mod:studio-editor") == {"cmd-s": "studio-editor.save"}:
+    del keys["mod:studio-editor"]; changed = True
+if changed:
     if os.path.exists(path): shutil.copy(path, f"{path}.bak-{stamp}")
-    keys.setdefault("mod:studio-editor", {})["cmd-s"] = "studio-editor.save"
     json.dump(keys, open(path, "w"), indent=2, ensure_ascii=False)
-    print("✓ keys.json: added mod:studio-editor cmd-s (backup kept)")
+    print("✓ keys.json: Studio keys ⌘⇧O ⌘⇧F ⌘⇧E (backup kept)")
+else:
+    print("✓ keys.json already has the Studio keys")
 PY
+
+# Shift twice = Find File, through Karabiner-Elements (Herdr only takes single chords).
+if [ -f "$HOME/.config/karabiner/karabiner.json" ]; then
+  if grep -q "Herdr Studio: Shift twice" "$HOME/.config/karabiner/karabiner.json"; then
+    echo "✓ Karabiner already has the double-Shift rule"
+  else
+    python3 karabiner/apply.py >/dev/null && echo "✓ Karabiner: Shift twice in Herdr = Find File (backup kept)"
+  fi
+else
+  echo "· Karabiner-Elements not set up: Shift twice is off (⌘⇧O still works; later: python3 karabiner/apply.py)"
+fi
+command -v nvim >/dev/null 2>&1 || echo "· Neovim not found: the Neovim button, Find and Changes open files in it (brew install neovim)"
+command -v rg >/dev/null 2>&1 || echo "· ripgrep not found: Find falls back to git grep / grep (brew install ripgrep)"
 
 if [ "${1:-}" = "--statusline" ]; then
   add() { # $1 script, $2 snippet, $3 where (before-exit | end)

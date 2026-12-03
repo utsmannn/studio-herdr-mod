@@ -9,8 +9,8 @@ import { dir, readRegistry, tick, remoteTick, stopRun, addFile, removeEntry } fr
 // (bin/studio-tail); the person can add one with +. One log shows at a time,
 // read from where it left off; the others are watched for size only.
 // It follows focus: switching agent or space shows that agent's logs, and when
-// it has none the drawer goes back to the panel shown before (Agents or Code
-// Editor), coming back to Tail for the next agent that has some.
+// it has none the drawer goes back to the panel shown before (Agents or
+// Changes), coming back to Tail for the next agent that has some.
 // Other machines' logs (agents there run studio-tail too) are asked for through
 // herdr-core: their ids and agents carry a `machine/` prefix, as Herdr's do.
 let D = {};
@@ -476,9 +476,9 @@ export default class StudioTail extends View {
     cx.notify();
   }
 
+  // The space's Neovim (studio-tabs), at the end of the log.
   openInEditor(e) {
-    setShared("studio.open", { path: e.path, root: null, on: e.on ?? null, at: Date.now() });
-    run("layout.select", { stack: "right-drawer", child: "editor-tw" });
+    setShared("studio.nvim.req", { path: e.path, on: e.on ?? null, line: "$", at: Date.now() });
   }
 
   agentOf(e) {
@@ -642,7 +642,7 @@ export default class StudioTail extends View {
       .child(this.button("tail-wrap-btn", "wrap-text", this.wrap ? "Wrap lines: on" : "Wrap lines: off", () => this.toggleWrap(), { on: this.wrap, disabled: !cur }))
       .child(this.button("tail-clear", "eraser", "Clear the view (new lines keep coming)", () => this.clear(), { disabled: !cur }))
       .when(Boolean(running), (el) => el.child(this.button("tail-stop", "square", "Stop the command", (cx) => cx.spawn(async () => stopRun(cur.pid, cur.on)))))
-      .child(this.button("tail-open", "file-text", "Open in Code Editor", () => this.openInEditor(cur), { disabled: !cur }))
+      .child(this.button("tail-open", "file-text", "Open in Neovim", () => this.openInEditor(cur), { disabled: !cur }))
       .child(this.button("tail-add", "plus", "Tail a file…", (cx) => cx.spawn(async (cx) => this.addFromPicker(cx))));
 
     const scope = this.scopeLabel();

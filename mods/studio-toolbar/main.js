@@ -187,13 +187,13 @@ export default class StudioToolbar extends View {
         .child(svg(icon("play")).size(14).text_color(D.green))
         .child(div().text_size(12).child("New agent")))
       .child(div().w(1).h(16).mx(4).flex_none().bg(D.line))
-      // Search / picker
+      // Find file / text (studio-find); ⌘P still jumps to a tab (Herdr's picker)
       .child(h_flex().id("search").h(26).px(7).gap(6).flex_none().items_center().rounded(6).cursor_pointer()
-        .hover((s) => s.bg(D.hover)).tooltip("Search spaces (⌘P)")
+        .hover((s) => s.bg(D.hover)).tooltip("Find file (⇧⇧) or text (⌘⇧F)")
         .on_mouse_down("left", stop)
-        .on_click(() => run("mod.open", { name: "picker" }))
+        .on_click(() => openOverlay({ mod: "studio-find", kind: "dialog", width: 760, height: 500, props: { mode: "files" } }))
         .child(svg(icon("search")).size(15))
-        .child(div().text_size(11).text_color(D.muted).child("⌘P")))
+        .child(div().text_size(11).text_color(D.muted).child("⇧⇧")))
       .child(iconButton("settings", "settings", "Settings (⌘,)", () => run("app.settings", {})))
       .when(Boolean(w?.buttons), (el) => el
         .child(iconButton("minimize", "minus", "Minimize", () => run("window.minimize", {})))

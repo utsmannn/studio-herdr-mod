@@ -8,4 +8,7 @@ cp "$H/themes/dracula.json" themes/
 for m in "$H"/mods/studio-*; do
   rsync -a --delete --exclude gpui-kit.d.ts --exclude jsconfig.json "$m/" "mods/$(basename "$m")/"
 done
+for m in mods/studio-*; do
+  [ -d "$H/$m" ] || echo "· $m is not in $H/mods any more: delete it here if it is retired"
+done
 git status --short

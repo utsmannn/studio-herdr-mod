@@ -102,16 +102,6 @@ export default class StudioAgents extends View {
     // Navigation (agent.next/prev/select) goes through the rail's pins first.
     setAgentOrder([...pinned, ...list].map((a) => a.address));
     const STATUS = status();
-    const now = Date.now();
-    const activity = shared("studio.activity")?.files ?? [];
-    const editsOf = (a) => activity.filter((e) => e.agents?.includes(a.address) && now - e.at < 30 * 60000);
-    // Opening a file from a card is opening it by hand: auto follow stops.
-    const openEdit = (e) => {
-      setShared("studio.follow", false);
-      setShared("studio.open", { path: e.path, root: e.root, on: e.on ?? null, at: Date.now() });
-      run("layout.select", { stack: "right-drawer", child: "editor-tw" });
-      run("layout.show", { id: "right-drawer" });
-    };
     const counts = { working: 0, blocked: 0, done: 0, idle: 0 };
     for (const a of all) counts[a.status] = (counts[a.status] ?? 0) + 1;
     const agent = this.picked();
@@ -122,16 +112,13 @@ export default class StudioAgents extends View {
       .child(div().text_color(D.muted).child(String(counts[status])));
 
     // One agent per compact row: icon, name, where it runs and its status on
-    // the first line; its title and what it's editing on the second.
+    // the first line; its title on the second.
     const row = (a) => {
       const st = STATUS[a.status] ?? STATUS.idle;
       const p = a.program;
       const title = clean(a.title);
       const name = a.pane_name || p?.name || a.app || "Agent";
-      const edits = editsOf(a);
-      const latest = edits[0];
-      const live = latest && a.status === "working" && now - latest.at < 120000;
-      const second = (Boolean(title) && title !== name) || edits.length > 0;
+      const second = Boolean(title) && title !== name;
       const hovered = this.hover === a.address;
       return h_flex().id(`agent-${a.address}`).flex_none().relative().pl(12).pr(10).py(5).gap(8).items_start().cursor_pointer()
         .when(a.focused, (el) => el.bg(D.sel)).hover((s) => s.bg(a.focused ? D.sel : D.hover))
@@ -158,14 +145,7 @@ export default class StudioAgents extends View {
               .when(a.status !== "working", (el) => el.child(div().size(6).rounded(3).bg(st.color)))
               .child(st.label)))
           .when(second, (el) => el.child(h_flex().h(16).gap(6).items_center()
-            .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(a.status === "idle" ? D.muted : D.fg).child(title && title !== name ? title : ""))
-            .when(Boolean(latest), (x) => x.child(h_flex().id(`edit-${a.address}`).flex_none().max_w(170).h(16).px(5).gap(4).items_center().rounded(4)
-              .bg(alpha(D.accent, "1a")).hover((s) => s.bg(alpha(D.accent, "33"))).cursor_pointer()
-              .tooltip(`${a.status === "working" ? "Editing" : "Edited"} ${latest.path}${edits.length > 1 ? ` and ${edits.length - 1} more` : ""} · open in Code Editor`)
-              .on_click((_e, cx) => { cx.stop_propagation(); openEdit(latest); })
-              .child(div().size(5).rounded(3).flex_none().bg(D.accent).when(live, (d) => d.loop("opacity", { from: 0.25, to: 1, period: 1000 })))
-              .child(div().min_w(0).truncate().text_size(10.5).text_color(D.accent).child(latest.path.split("/").pop()))
-              .when(edits.length > 1, (d) => d.child(div().flex_none().text_size(10).text_color(D.muted).child(`+${edits.length - 1}`))))))));
+            .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(a.status === "idle" ? D.muted : D.fg).child(title && title !== name ? title : "")))));
     };
 
     return v_flex().id("studio-agents").size_full().min_h(0).bg(D.chrome).text_color(D.fg)

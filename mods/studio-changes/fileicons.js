@@ -1,10 +1,10 @@
 import { image } from "gpui-kit";
 
-// File and folder icons for the Project tree: each language's own logo and
+// File and folder icons (a copy of studio-git/fileicons.js; the SVGs live in mods/studio-git/icons): each language's own logo and
 // folders marked by what they hold, from Material Icon Theme 5.40.0 (MIT,
 // icons/LICENSE-material-icon-theme.txt), drawn in full color with image().
 
-const icon = (name) => image(`mods/studio-project/icons/${name}.svg`).size(16).flex_none();
+const icon = (name) => image(`mods/studio-git/icons/${name}.svg`).size(16).flex_none();
 
 const BY_EXT = {
   ts: "typescript", mts: "typescript", cts: "typescript", tsx: "react_ts",
