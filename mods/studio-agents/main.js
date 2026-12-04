@@ -121,7 +121,8 @@ export default class StudioAgents extends View {
           cx.notify();
         })
         .on_click(() => run("agent.focus", { terminal: a.address }))
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
+        // Right-click: studio-menu's agent menu (pin or unpin, copy the address).
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "studio-menu", kind: "popup", width: 220, props: { tab: "agent", target: { terminal: a.address } } }); })
         .when(a.focused, (el) => el.child(div().absolute().left(0).top(0).bottom(0).w(2).bg(D.accent)))
         .child(div().size(16).mt(2).flex_none().flex().items_center().justify_center()
           .child(p?.icon ? (p.tint ? svg(p.icon).size(15).text_color(p.color ?? D.fg) : image(p.icon).size(15)) : svg(icon("sparkles")).size(14).text_color(D.accent)))

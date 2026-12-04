@@ -1,7 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
 import { spaces, panes, agents, run, openOverlay, theme } from "herdr";
-import { isPinned, setPinned } from "./pins.js";
+import { isPinned } from "./pins.js";
 
 // "Spaces" tool window: spaces grouped by machine, each one folding open to its tabs.
 // Every color comes from the shown theme, so the theme picker recolors this mod.
@@ -34,9 +34,11 @@ const statusMark = (status) => status === "working"
   ? svg(icon("spinner")).size(11).flex_none().text_color(D.working).spin(900)
   : status === "blocked" || status === "done" ? div().size(7).rounded(4).flex_none().bg(status === "blocked" ? D.blocked : D.done) : null;
 
-// Same pin as the Agents panel: it moves the agent to the left rail (studio-rail),
-// on this machine only (pins.js).
-function togglePin(a) { setPinned(a, !isPinned(a)); }
+// Right-click on a tab: studio-menu's agent menu, to pin its agent to the left
+// rail (studio-rail, this machine only: pins.js) or copy the terminal's address.
+function agentMenu(terminal) {
+  openOverlay({ mod: "studio-menu", kind: "popup", width: 220, props: { tab: "agent", target: { terminal } } });
+}
 
 export function toolHeader(title, subtitle, actions, hideId) {
   return h_flex().h(34).flex_none().pl(12).pr(6).gap(4).items_center().border_b(1).border_color(D.line)
@@ -98,14 +100,15 @@ export default class StudioSpaces extends View {
       const lead = panes().find((p) => p.tab === tab.id && p.program?.agent) ?? panes().find((p) => p.tab === tab.id);
       const program = lead?.program;
       const on = s.active && tab.active;
-      // The tab's agent (its lead pane's, else any in the tab): right-click pins or unpins it.
+      // The tab's agent (its lead pane's, else any in the tab), else its terminal: the right-click menu's.
       const agent = (lead && allAgents.find((a) => a.pane === lead.pane)) ?? allAgents.find((a) => a.tab === tab.id) ?? null;
+      const terminal = agent?.address ?? lead?.terminal ?? null;
       return h_flex().id(`tab-${tab.id}`).h(24).flex_none().pl(44).pr(10).gap(7).items_center().cursor_pointer().text_size(12)
         .when(on, (el) => el.bg(D.sel)).hover((st) => st.bg(D.hover))
         .on_click(() => { run("space.select", { id: s.id }); run("tab.select", { id: tab.id }); })
-        .when(Boolean(agent), (el) => el
-          .tooltip(isPinned(agent) ? "Pinned to the left rail · right-click to unpin" : "Right-click to pin to the left rail")
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); togglePin(agent); }))
+        .when(Boolean(terminal), (el) => el
+          .tooltip(`${terminal} · right-click: ${agent ? "pin, " : ""}copy address`)
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); agentMenu(terminal); }))
         .child(program?.icon ? (program.tint ? svg(program.icon).size(13).text_color(D.muted) : image(program.icon).size(13)) : svg(icon("terminal")).size(13).text_color(D.muted))
         .child(div().flex_1().min_w(0).truncate().text_color(on ? D.fg : D.muted).child(tab.named ? tab.name : program?.name ?? `Tab ${tab.index}`))
         .when(Boolean(agent && isPinned(agent)), (el) => el.child(svg(icon("pin")).size(11).flex_none().text_color(D.muted)))

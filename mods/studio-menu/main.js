@@ -1,13 +1,15 @@
 // Studio's context menus: Herdr's items, plus "Send to pane" and "Open Neovim" on tabs
-// (handled by studio-tabs through shared "studio.send.req" / "studio.nvim.req").
+// (handled by studio-tabs through shared "studio.send.req" / "studio.nvim.req"),
+// and the agent menu of Spaces and Agents: pin to the left rail, copy the address.
 // Cloned from Herdr's menu. Opened as a popup with
-// props { tab: "pane" | "tab" | "space" | "global", target }.
+// props { tab: "pane" | "tab" | "space" | "agent" | "global", target }.
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
 // a command "worktree" opens the worktree dialog instead.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec, setShared } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, agents, exec, setShared, notify } from "herdr";
+import { isPinned, setPinned } from "./pins.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -72,6 +74,16 @@ function items(p, git) {
         ["Back to its own tab", "studio-unpane", { terminal: tg.terminal }],
         ["Close", "pane.close", { pane: tg.pane }],
       ];
+    case "agent": {
+      // A row of Spaces or Agents: pin its agent to the left rail (this machine
+      // only, pins.js), or copy its Herdr address (t2m, katrina/t1) to hand to
+      // another agent for hc send / hc read.
+      const a = agents().find((x) => x.address === tg.terminal);
+      return [
+        ...(a ? [[isPinned(a) ? "Unpin from left rail" : "Pin to left rail", "studio-pin", { terminal: tg.terminal, on: !isPinned(a) }]] : []),
+        [tg.terminal, "studio-copy", { text: tg.terminal }],
+      ];
+    }
     case "space":
       return [
         ["Rename", "space.rename", { id: tg.id }],
@@ -95,6 +107,8 @@ function menuIcon(command, args) {
   if (command === "studio-send") return "mods/workspace-chrome/panel-right.svg";
   if (command === "studio-unpane") return "mods/studio-rail/icons/unpane.svg";
   if (command === "studio-nvim") return "icons/nvim.svg";
+  if (command === "studio-pin") return `mods/workspace-chrome/${args?.on ? "pin" : "pin-off"}.svg`;
+  if (command === "studio-copy") return "mods/studio-rail/icons/copy.svg";
   const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? (args?.direction === "down" ? "panel-bottom" : "panel-right") : command === "pane.zoom" ? "square" : "terminal";
   return `mods/workspace-chrome/${name}.svg`;
 }
@@ -173,10 +187,16 @@ export default class Menu extends View {
   choose(i, cx) {
     const it = items(props(), this.git)[i];
     if (!it) return;
+    // Before the popup closes, while this copy's context is still live.
+    if (it[1] === "studio-copy") cx.write_to_clipboard(it[2].text);
     closeOverlay(props()?.overlay);
     if (it[1] === "studio-send") setShared("studio.send.req", { ...it[2], at: Date.now() });
     else if (it[1] === "studio-nvim") setShared("studio.nvim.req", { ...it[2], at: Date.now() });
     else if (it[1] === "studio-unpane") setShared("studio.unpane.req", { ...it[2], at: Date.now() });
+    else if (it[1] === "studio-pin") {
+      const a = agents().find((x) => x.address === it[2].terminal);
+      if (a) setPinned(a, it[2].on);
+    } else if (it[1] === "studio-copy") notify({ title: `Copied ${it[2].text}`, level: "success" });
     else if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else run(it[1], it[2]);
   }
@@ -218,7 +238,7 @@ export default class Menu extends View {
             .on_click((_e, cx) => this.choose(i, cx))
             .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted))
             .child(div().flex_1().child(it[0]))
-            .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))),
+            .child(div().text_size(11).text_color(t.dim).child(it[1] === "studio-copy" ? "Copy" : shortcut(it[1], it[2])))),
         ),
       );
   }

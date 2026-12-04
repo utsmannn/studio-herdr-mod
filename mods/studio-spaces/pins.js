@@ -4,8 +4,8 @@ import { agents, terminals, shared, setShared } from "herdr";
 // "studio.pins" lives in this app's shared.json. Herdr's own terminal.pin is kept
 // on the terminal, so every Herdr client connected to it would show the pin.
 // Entries are "<address>@<created_ms>" in pin order, so a terminal that later gets
-// the same address is not pinned. Same file in studio-rail, studio-agents and
-// studio-spaces (a mod cannot import from another mod's folder).
+// the same address is not pinned. Same file in studio-rail, studio-agents,
+// studio-spaces and studio-menu (a mod cannot import from another mod's folder).
 const KEY = "studio.pins";
 
 function idOf(address) {
